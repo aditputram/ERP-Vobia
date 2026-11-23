@@ -1049,6 +1049,35 @@ class RndWorkflowTests(TestCase):
             ).exists()
         )
 
+    def test_supervisor_can_delete_product_from_collection_during_development(self):
+        collection = self._collection(code="COL-DELETE-PRODUCT")
+        collection.development_started_at = timezone.now()
+        collection.status = Collection.Status.DEVELOPMENT
+        collection.save(update_fields=("development_started_at", "status", "updated_at"))
+        product = self._product(collection, code="P-DELETE")
+        product.document_status = DevelopmentProduct.DocumentStatus.APPROVED
+        product.save(update_fields=("document_status", "updated_at"))
+        supervisor = get_user_model().objects.create_user(
+            username="rnd.product.supervisor",
+            password="test-password",
+            module_access={"rnd": "supervisor", "marketing": "none"},
+            tab_access={"rnd": ["collections"]},
+        )
+        self.client.force_login(supervisor)
+
+        page = self.client.get(reverse("rnd:collection_detail", args=[collection.id]))
+        self.assertContains(page, "Delete Product")
+        deleted = self.client.post(reverse("rnd:product_delete", args=[product.id]))
+
+        self.assertRedirects(deleted, reverse("rnd:collection_detail", args=[collection.id]))
+        self.assertFalse(DevelopmentProduct.objects.filter(pk=product.id).exists())
+        self.assertTrue(
+            AuditEvent.objects.filter(
+                action="rnd_product_deleted",
+                entity_id=str(product.id),
+            ).exists()
+        )
+
     def test_editor_can_duplicate_product_as_independent_draft_with_bom(self):
         collection = self._collection()
         product = self._product(collection)

@@ -34,6 +34,33 @@ def can_supervise_module(user, module):
     return user.is_superuser or (user.module_access or {}).get(module, default_level) in {"supervisor", "approve"}
 
 
+def _product_files(product):
+    files = {}
+    for field_name in (
+        "product_cover",
+        "mockup",
+        "technical_drawing",
+        "submitted_document",
+        "approved_document",
+    ):
+        file = getattr(product, field_name)
+        if file.name:
+            files[(id(file.storage), file.name)] = (file.storage, file.name)
+    for revision in product.document_revisions.all():
+        for field_name in ("submitted_document", "approved_document"):
+            file = getattr(revision, field_name)
+            if file.name:
+                files[(id(file.storage), file.name)] = (file.storage, file.name)
+    for stage in product.stage_dates.all():
+        for attachment in stage.attachments.all():
+            if attachment.image.name:
+                files[(id(attachment.image.storage), attachment.image.name)] = (
+                    attachment.image.storage,
+                    attachment.image.name,
+                )
+    return files
+
+
 def _actor_name(actor):
     return actor.get_full_name().strip() or actor.get_username()
 
@@ -614,40 +641,24 @@ def transition_product_development(*, product, actor, action):
 @transaction.atomic
 def delete_rejected_product(*, product, actor):
     if not can_edit_module(actor, "rnd"):
-        raise PermissionDenied("Delete Product memerlukan akses Edit atau Approve R&D.")
+        raise PermissionDenied("Delete Product memerlukan akses Edit, Supervisor, atau Approve R&D.")
     product = (
         DevelopmentProduct.objects.select_for_update()
         .select_related("collection")
-        .prefetch_related("document_revisions")
+        .prefetch_related("document_revisions", "stage_dates__attachments")
         .get(pk=product.pk)
     )
-    if product.document_status != DevelopmentProduct.DocumentStatus.REJECTED:
+    supervisor_delete = can_supervise_module(actor, "rnd")
+    if not supervisor_delete and product.document_status != DevelopmentProduct.DocumentStatus.REJECTED:
         raise ValidationError("Product hanya dapat dihapus setelah dokumennya di-reject.")
-    if (
-        product.collection.development_started_at
-        or product.collection.handed_over_at
-        or product.collection.commercial_approved_at
-    ):
+    if product.collection.handed_over_at or product.collection.commercial_approved_at:
+        raise ValidationError("Product sudah dikunci setelah handover ke Marketing.")
+    if not supervisor_delete and product.collection.development_started_at:
         raise ValidationError("Product sudah dikunci setelah Development dimulai atau handover ke Marketing.")
     if MarketingRecommendation.objects.filter(product=product).exists():
         raise ValidationError("Product yang sudah memiliki rekomendasi Marketing tidak dapat dihapus.")
 
-    files = {}
-    for field_name in (
-        "product_cover",
-        "mockup",
-        "technical_drawing",
-        "submitted_document",
-        "approved_document",
-    ):
-        file = getattr(product, field_name)
-        if file.name:
-            files[(id(file.storage), file.name)] = (file.storage, file.name)
-    for revision in product.document_revisions.all():
-        for field_name in ("submitted_document", "approved_document"):
-            file = getattr(revision, field_name)
-            if file.name:
-                files[(id(file.storage), file.name)] = (file.storage, file.name)
+    files = _product_files(product)
 
     collection = product.collection
     product_id = product.id
@@ -662,7 +673,11 @@ def delete_rejected_product(*, product, actor):
     sync_collection_status(collection=collection, actor=actor)
     record_audit(
         actor=actor,
-        action="rnd_rejected_product_deleted",
+        action=(
+            "rnd_rejected_product_deleted"
+            if product.document_status == DevelopmentProduct.DocumentStatus.REJECTED
+            else "rnd_product_deleted"
+        ),
         entity_type="rnd.development_product",
         entity_id=product_id,
         before_values=snapshot,
@@ -681,27 +696,15 @@ def delete_collection(*, collection, actor):
     if collection.handed_over_at or collection.commercial_approved_at:
         raise ValidationError("Collection yang sudah di-handover ke Marketing tidak dapat dihapus.")
 
-    products = list(collection.products.prefetch_related("document_revisions"))
+    products = list(
+        collection.products.prefetch_related("document_revisions", "stage_dates__attachments")
+    )
     if MarketingRecommendation.objects.filter(product__in=products).exists():
         raise ValidationError("Collection yang sudah memiliki rekomendasi Marketing tidak dapat dihapus.")
 
     files = {}
     for product in products:
-        for field_name in (
-            "product_cover",
-            "mockup",
-            "technical_drawing",
-            "submitted_document",
-            "approved_document",
-        ):
-            file = getattr(product, field_name)
-            if file.name:
-                files[(id(file.storage), file.name)] = (file.storage, file.name)
-        for revision in product.document_revisions.all():
-            for field_name in ("submitted_document", "approved_document"):
-                file = getattr(revision, field_name)
-                if file.name:
-                    files[(id(file.storage), file.name)] = (file.storage, file.name)
+        files.update(_product_files(product))
 
     snapshot = {
         "code": collection.code,

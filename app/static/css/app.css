@@ -250,6 +250,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .rnd-bom-table input:focus { border-color: #768f21; outline: none; box-shadow: 0 0 0 3px rgba(118,143,33,.12); }
 .rnd-product-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 13px; }
 .rnd-product-card { min-height: 210px; display: flex; flex-direction: column; padding: 18px; border: 1px solid var(--line); border-radius: 15px; background: #fafaf7; transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease; }
+.rnd-product-card-link { display: flex; flex: 1; flex-direction: column; color: inherit; }
 .rnd-product-card:hover { transform: translateY(-3px); border-color: #c6d78e; box-shadow: 0 14px 30px rgba(30,31,25,.08); }
 .rnd-product-card-top, .rnd-product-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .rnd-product-card-cover { aspect-ratio: 4 / 3; margin-top: 14px; overflow: hidden; border: 1px solid var(--line); border-radius: 11px; background: #f1f1ed; }
@@ -262,6 +263,9 @@ tbody tr:last-child td { border-bottom: 0; }
 .rnd-product-card-copy p, .rnd-product-card-footer { margin: 0; color: var(--muted); font-size: 10px; }
 .rnd-product-card-footer { padding-top: 14px; border-top: 1px solid var(--line); }
 .rnd-product-card-footer strong { color: var(--lime-dark); font-size: 10px; }
+.rnd-product-card-actions { display: flex; align-items: center; gap: 10px; }
+.rnd-product-card-actions form { margin: 0; }
+.rnd-product-card-actions button { padding: 0; border: 0; background: transparent; color: var(--danger); font: inherit; font-weight: 700; cursor: pointer; }
 .rnd-product-card-footer strong span { display: inline-block; margin-left: 4px; transition: transform .18s ease; }
 .rnd-product-card:hover .rnd-product-card-footer strong span { transform: translateX(3px); }
 .rnd-collection-covers { aspect-ratio: 4 / 3; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 3px; margin-top: 14px; overflow: hidden; border: 1px solid var(--line); border-radius: 11px; background: #efeee9; }

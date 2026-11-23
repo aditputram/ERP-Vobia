@@ -484,6 +484,9 @@ def collection_detail(request, collection_id):
             "can_delete": can_supervise_module(request.user, "rnd")
             and not collection.handed_over_at
             and not collection.commercial_approved_at,
+            "can_delete_products": can_supervise_module(request.user, "rnd")
+            and not collection.handed_over_at
+            and not collection.commercial_approved_at,
             "all_final": product_count > 0
             and not products.exclude(
                 development_stage=DevelopmentProduct.DevelopmentStage.FINAL
@@ -1075,6 +1078,11 @@ def product_detail(request, product_id):
                 and product.development_stage == DevelopmentProduct.DevelopmentStage.PROTOTYPE
             ),
             "can_delete_product": (
+                can_supervise_module(request.user, "rnd")
+                and not product.collection.handed_over_at
+                and not product.collection.commercial_approved_at
+            )
+            or (
                 product.document_status == DevelopmentProduct.DocumentStatus.REJECTED
                 and can_edit_module(request.user, "rnd")
                 and not product.collection.development_started_at
@@ -1245,8 +1253,8 @@ def product_delete(request, product_id):
         messages.error(request, _validation_message(exc))
         return redirect("rnd:product_detail", product_id=product.id)
     except PermissionDenied:
-        return HttpResponseForbidden("Delete Product memerlukan akses Edit atau Approve R&D.")
-    messages.success(request, f"Product {product_name} yang ditolak berhasil dihapus.")
+        return HttpResponseForbidden("Delete Product memerlukan akses Edit, Supervisor, atau Approve R&D.")
+    messages.success(request, f"Product {product_name} berhasil dihapus dari Collection.")
     return redirect("rnd:collection_detail", collection_id=collection_id)
 
 

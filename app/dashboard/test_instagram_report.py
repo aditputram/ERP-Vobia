@@ -2,7 +2,7 @@ import json
 import os
 import tempfile
 import calendar
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -123,8 +123,11 @@ class InstagramReportTests(TestCase):
         request.META["REMOTE_ADDR"] = "192.0.2.1"
         self.assertEqual(report.dashboard(request).status_code, 403)
 
-    def test_presets_and_custom(self):
+    @patch.object(timezone, "now", return_value=datetime(2026, 11, 15, tzinfo=UTC))
+    def test_presets_and_custom(self, _now):
         today = timezone.now().date()
+        end = today - timedelta(days=1)
+        start = end - timedelta(days=6)
         for days in (7, 14, 30, 60, 90):
             form = report.PeriodForm({"period": str(days), "date_from": "invalid"})
             self.assertTrue(form.is_valid(), form.errors)
@@ -132,10 +135,10 @@ class InstagramReportTests(TestCase):
             self.assertEqual(form.cleaned_data["date_to"], today - timedelta(days=1))
         self.assertFalse(report.PeriodForm({"period": "custom"}).is_valid())
         self.assertFalse(report.PeriodForm({"period": "365"}).is_valid())
-        form = report.PeriodForm({"date_from": self.start, "date_to": self.end})
+        form = report.PeriodForm({"date_from": start, "date_to": end})
         self.assertTrue(form.is_valid())
         self.assertEqual(form.cleaned_data["period"], "custom")
-        self.assertTrue(report.PeriodForm({"period": "custom", "date_from": today - timedelta(days=90), "date_to": self.end}).is_valid())
+        self.assertTrue(report.PeriodForm({"period": "custom", "date_from": today - timedelta(days=90), "date_to": end}).is_valid())
         previous_month_end = today.replace(day=1) - timedelta(days=1)
         month_value = previous_month_end.strftime("%Y-%m")
         month_form = report.PeriodForm({"period": "month", "month": month_value})

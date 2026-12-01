@@ -8,7 +8,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.db.models.deletion import ProtectedError
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.http import FileResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
@@ -195,16 +195,16 @@ def campaign_detail(request, campaign_id):
             stock_by_product[product_id] = (
                 stock_by_product.get(product_id, Decimal("0")) + stock["balance"]
             )
+    campaign_period = Q(order__order_date__range=(campaign.prelaunch_date, end))
     actual_by_product = {
         item["sku__product_variant__product_id"]: item
         for item in SalesOrderLine.objects.filter(
             is_counted=True,
             sku__product_variant__product_id__in=product_ids,
-            order__order_date__gte=campaign.prelaunch_date,
-            order__order_date__lte=end,
         ).values("sku__product_variant__product_id").annotate(
-            qty=Sum("quantity"),
-            gross=Sum("total_gross_sales"),
+            qty=Sum("quantity", filter=campaign_period),
+            qty_all_time=Sum("quantity"),
+            gross=Sum("total_gross_sales", filter=campaign_period),
         )
     }
     rows = []
@@ -213,6 +213,7 @@ def campaign_detail(request, campaign_id):
         qty = actual.get("qty") or 0
         gross = actual.get("gross") or Decimal("0")
         rows.append({"item": item, "qty": qty, "gross": gross,
+                     "qty_all_time": actual.get("qty_all_time", 0),
                      "stock": stock_by_product.get(item.product_id, Decimal("0")),
                      "qty_achievement": Decimal(qty) / item.target_qty * 100 if item.target_qty else None,
                      "traffic_shopee": traffic_totals.get((item.product_id, "Shopee"), 0),
@@ -224,6 +225,7 @@ def campaign_detail(request, campaign_id):
     product_totals = {
         "target_qty": total_target_qty,
         "actual_qty": total_actual_qty,
+        "qty_all_time": sum(row["qty_all_time"] for row in rows),
         "stock": sum((row["stock"] for row in rows), Decimal("0")),
         "achievement": Decimal(total_actual_qty) / total_target_qty * 100 if total_target_qty else None,
         "target_gross": target,

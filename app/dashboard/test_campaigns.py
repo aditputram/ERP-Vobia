@@ -96,15 +96,15 @@ class CampaignTests(TestCase):
         self.assertEqual(response["Content-Type"], "image/webp")
         self.assertEqual(response["Cache-Control"], "private, max-age=28800, immutable")
 
-    def sale(self, day, gross):
+    def sale(self, day, gross, *, quantity=1, is_counted=True):
         order = SalesOrder.objects.create(
             source="Other", source_label="Website", order_number=str(uuid.uuid4()), order_datetime=day,
             order_date=day.date(), current_status="Selesai", source_status="Selesai", is_final=True,
             first_seen_batch_id=uuid.uuid4(), latest_batch_id=uuid.uuid4(),
         )
         SalesOrderLine.objects.create(order=order, sku=self.sku, sku_code_snapshot=self.sku.sku, product_name_snapshot=self.product.name,
-                                      quantity=1, net_unit_price=gross, retail_price_snapshot=gross, total_gross_sales=gross,
-                                      total_net_sales=gross, is_counted=True)
+                                      quantity=quantity, net_unit_price=gross, retail_price_snapshot=gross, total_gross_sales=gross * quantity,
+                                      total_net_sales=gross * quantity, is_counted=is_counted)
 
     def test_campaign_list_shows_newest_created_first(self):
         newest = Campaign.objects.create(
@@ -134,10 +134,17 @@ class CampaignTests(TestCase):
         self.assertEqual(_end_date(date(2026, 1, 1)), date(2026, 1, 31))
         self.assertEqual(_end_date(date(2026, 1, 15)), date(2026, 2, 14))
         self.assertEqual(_end_date(date(2026, 2, 1)), date(2026, 3, 3))
-        self.sale(datetime(2026, 1, 10, tzinfo=timezone.utc), Decimal("100000"))
+        self.sale(datetime(2026, 1, 4, tzinfo=timezone.utc), Decimal("900000"), quantity=3)
+        self.sale(datetime(2026, 1, 5, tzinfo=timezone.utc), Decimal("100000"))
         self.sale(datetime(2026, 2, 9, tzinfo=timezone.utc), Decimal("100000"))
         self.sale(datetime(2026, 2, 10, tzinfo=timezone.utc), Decimal("900000"))
+        self.sale(datetime(2026, 1, 10, tzinfo=timezone.utc), Decimal("900000"), is_counted=False)
         response = self.client.get(reverse("dashboard:campaign_detail", args=[self.campaign.id]))
+        self.assertContains(response, "<th>Qty Sold on Campaign Period</th><th>Qty Sold All Time</th>", html=True)
+        row = response.context["rows"][0]
+        self.assertEqual((row["qty"], row["qty_all_time"]), (2, 6))
+        totals = response.context["product_totals"]
+        self.assertEqual((totals["actual_qty"], totals["qty_all_time"]), (2, 6))
         self.assertContains(response, "200.000")
         self.assertContains(response, "<span>ROI</span><strong>2,00</strong>", html=True)
 

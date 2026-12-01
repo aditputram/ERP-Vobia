@@ -11,7 +11,11 @@
       <thead>
         <tr>
           <th>Product</th><th>Target Qty</th><th>Qty Sold on Campaign Period</th><th>Qty Sold All Time</th>
-          <th>Stok</th><th>Achievement</th><th>Target Gross</th><th>Actual Gross</th><th>Traffic Shopee</th><th>Traffic TikTok</th>
+          <th>Stok</th><th>Achievement</th>
+          <th class="campaign-gross-column">Target Gross</th>
+          <th class="campaign-gross-column">Gross Sales on Campaign Period</th>
+          <th class="campaign-gross-column">Gross Sales All Time</th>
+          <th>Traffic Shopee</th><th>Traffic TikTok</th>
         </tr>
       </thead>
       <tbody>
@@ -25,6 +29,7 @@
           <td>{{ row.qty_achievement|floatformat:"1g" }}%</td>
           <td>Rp{{ row.item.target_gross_sales|floatformat:"0g" }}</td>
           <td>Rp{{ row.gross|floatformat:"0g" }}</td>
+          <td>Rp{{ row.gross_all_time|floatformat:"0g" }}</td>
           <td>{{ row.traffic_shopee|floatformat:"0g" }}</td>
           <td>{{ row.traffic_tiktok|floatformat:"0g" }}</td>
         </tr>
@@ -40,6 +45,7 @@
           <th>{{ product_totals.achievement|floatformat:"1g" }}%</th>
           <th>Rp{{ product_totals.target_gross|floatformat:"0g" }}</th>
           <th>Rp{{ product_totals.actual_gross|floatformat:"0g" }}</th>
+          <th>Rp{{ product_totals.gross_all_time|floatformat:"0g" }}</th>
           <th>{{ product_totals.traffic_shopee|floatformat:"0g" }}</th>
           <th>{{ product_totals.traffic_tiktok|floatformat:"0g" }}</th>
         </tr>

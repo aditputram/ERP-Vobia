@@ -205,6 +205,7 @@ def campaign_detail(request, campaign_id):
             qty=Sum("quantity", filter=campaign_period),
             qty_all_time=Sum("quantity"),
             gross=Sum("total_gross_sales", filter=campaign_period),
+            gross_all_time=Sum("total_gross_sales"),
         )
     }
     rows = []
@@ -214,6 +215,7 @@ def campaign_detail(request, campaign_id):
         gross = actual.get("gross") or Decimal("0")
         rows.append({"item": item, "qty": qty, "gross": gross,
                      "qty_all_time": actual.get("qty_all_time", 0),
+                     "gross_all_time": actual.get("gross_all_time") or Decimal("0"),
                      "stock": stock_by_product.get(item.product_id, Decimal("0")),
                      "qty_achievement": Decimal(qty) / item.target_qty * 100 if item.target_qty else None,
                      "traffic_shopee": traffic_totals.get((item.product_id, "Shopee"), 0),
@@ -230,6 +232,7 @@ def campaign_detail(request, campaign_id):
         "achievement": Decimal(total_actual_qty) / total_target_qty * 100 if total_target_qty else None,
         "target_gross": target,
         "actual_gross": gross,
+        "gross_all_time": sum((row["gross_all_time"] for row in rows), Decimal("0")),
         "traffic_shopee": sum(row["traffic_shopee"] for row in rows),
         "traffic_tiktok": sum(row["traffic_tiktok"] for row in rows),
     }

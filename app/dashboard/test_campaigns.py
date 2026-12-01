@@ -145,7 +145,11 @@ class CampaignTests(TestCase):
         self.assertEqual((row["qty"], row["qty_all_time"]), (2, 6))
         totals = response.context["product_totals"]
         self.assertEqual((totals["actual_qty"], totals["qty_all_time"]), (2, 6))
-        self.assertContains(response, "200.000")
+        self.assertEqual((row["gross"], row["gross_all_time"]), (Decimal("200000"), Decimal("3800000")))
+        self.assertEqual((totals["actual_gross"], totals["gross_all_time"]), (Decimal("200000"), Decimal("3800000")))
+        self.assertContains(response, "Gross Sales on Campaign Period")
+        self.assertContains(response, "Gross Sales All Time")
+        self.assertContains(response, "<td>Rp200.000</td><td>Rp3.800.000</td>", html=True)
         self.assertContains(response, "<span>ROI</span><strong>2,00</strong>", html=True)
 
     @patch("dashboard.campaigns.get_report")

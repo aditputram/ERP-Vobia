@@ -159,7 +159,7 @@
                 </div>
                 {% endif %}
                 {% if tab_permissions.sales.transactions %}
-                <a class="nav-item {% if request.resolver_match.url_name == 'transactions' %}active{% endif %}" href="{% url 'sales:transactions' %}"><span>Transaction</span></a>
+                <a class="nav-item {% if request.resolver_match.url_name == 'transactions' or request.resolver_match.url_name == 'transaction_edit' %}active{% endif %}" href="{% url 'sales:transactions' %}"><span>Transaction</span></a>
                 {% endif %}
                 {% if tab_permissions.sales.input_transaction %}
                 <a class="nav-item {% if request.resolver_match.url_name == 'input_transaction' %}active{% endif %}" href="{% url 'sales:input_transaction' %}"><span>Input Transaction</span></a>

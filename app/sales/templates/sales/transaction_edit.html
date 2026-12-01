@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Edit Transaction · Vobia ERP{% endblock %}
+{% block content %}
+<header class="page-header">
+    <div>
+        <p class="eyebrow">SALES · TRANSACTION</p>
+        <h1>Edit Harga Transaksi</h1>
+        <p>{{ order.display_source }} · {{ order.order_number }} · {{ order.order_date|date:"d M Y" }}</p>
+    </div>
+    <a class="secondary-button" href="{{ back_url }}">Kembali ke Transaction</a>
+</header>
+<section class="panel">
+    {% if blocked %}
+        <p>Harga terkunci karena transaksi sudah terkait jurnal Finance atau penerimaan retur.</p>
+    {% else %}
+        <p>Isi harga per pcs. Gross Sales dan Net Sales dihitung dari harga per pcs dikali qty.</p>
+        <form method="post" class="stack-form">
+            {% csrf_token %}
+            <input type="hidden" name="price_version" value="{{ price_version }}">
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>SKU</th><th>Product</th><th>Qty</th><th>Retail Master Saat Ini</th><th>Retail Price per Pcs</th><th>Harga Net per Pcs</th></tr></thead>
+                    <tbody>
+                        {% for line, form in entries %}
+                        <tr>
+                            <td>{{ line.sku_code_snapshot }}</td>
+                            <td>{{ line.product_name_snapshot }}</td>
+                            <td>{{ line.quantity }}</td>
+                            <td>{% if line.sku and line.sku.current_retail_price != None %}Rp {{ line.sku.current_retail_price|floatformat:"0g" }}{% else %}—{% endif %}</td>
+                            <td>{{ form.retail_price_snapshot.errors }}{{ form.retail_price_snapshot }}</td>
+                            <td>{{ form.net_unit_price.errors }}{{ form.net_unit_price }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div><button class="primary-button" type="submit">Simpan Harga</button></div>
+        </form>
+    {% endif %}
+</section>
+{% endblock %}

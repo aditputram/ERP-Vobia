@@ -3023,6 +3023,86 @@ class ManualSalesAndRequirementTests(TestCase):
         self.assertTrue(line.retail_price_special_case)
         self.assertEqual(line.total_gross_sales, line.total_net_sales)
 
+    def test_edit_manual_website_prices_recalculates_sales_without_reposting_stock(self):
+        line = create_manual_sale(
+            source_label="Website",
+            order_number="WEB-PRICES",
+            order_datetime=timezone.make_aware(datetime(2026, 11, 30, 10, 0)),
+            sku=self.sku,
+            quantity=6,
+            net_unit_price=Decimal("2694000"),
+            status="Selesai",
+            actor=self.user,
+        )
+        movement = InventoryMovement.objects.get(sales_line=line)
+        self.client.force_login(self.user)
+        url = reverse("sales:transaction_edit", args=[line.order_id])
+        self.assertContains(self.client.get(reverse("sales:transactions")), f'href="{url}">Edit')
+        page = self.client.get(url)
+        self.assertContains(page, "Edit Harga Transaksi")
+        payload = {
+            "price_version": page.context["price_version"],
+            f"{line.pk}-retail_price_snapshot": "529000",
+            f"{line.pk}-net_unit_price": "449000",
+        }
+        saved = self.client.post(url, payload)
+        self.assertEqual(saved.status_code, 302)
+        line.refresh_from_db()
+        self.assertEqual(line.retail_price_snapshot, Decimal("529000"))
+        self.assertEqual(line.total_gross_sales, Decimal("3174000"))
+        self.assertEqual(line.total_net_sales, Decimal("2694000"))
+        self.assertEqual(line.gpm, Decimal("2094000"))
+        self.assertEqual(InventoryMovement.objects.get(sales_line=line).pk, movement.pk)
+        self.assertTrue(AuditEvent.objects.filter(action="manual_sale_prices_updated", entity_id=str(line.pk)).exists())
+
+        stale = self.client.post(url, {**payload, f"{line.pk}-net_unit_price": "100"})
+        self.assertRedirects(stale, url)
+        line.refresh_from_db()
+        self.assertEqual(line.net_unit_price, Decimal("449000"))
+
+    def test_cannot_edit_manual_sale_already_journaled(self):
+        from finance.models import JournalEntry, SalesJournalAllocation
+
+        line = create_manual_sale(
+            source_label="Website", order_number="WEB-JOURNALED",
+            order_datetime=timezone.make_aware(datetime(2026, 11, 30, 10, 0)),
+            sku=self.sku, quantity=1, net_unit_price=Decimal("200000"),
+            status="Selesai", actor=self.user,
+        )
+        entry = JournalEntry.objects.create(number="WEB-ENTRY", entry_date=line.order.order_date)
+        SalesJournalAllocation.objects.create(
+            entry=entry, sales_line=line, gross_sales=200000, net_sales=200000, cogs=100000,
+        )
+        self.client.force_login(self.user)
+        page = self.client.get(reverse("sales:transaction_edit", args=[line.order_id]))
+        self.assertContains(page, "Harga terkunci")
+        self.assertNotContains(page, "Simpan Harga")
+
+    def test_delete_manual_order_requires_approve_and_an_unposted_order(self):
+        orders = [
+            create_manual_sale(
+                source_label="Website", order_number=f"WEB-{status}",
+                order_datetime=timezone.make_aware(datetime(2026, 11, 30, 10, 0)),
+                sku=self.sku, quantity=2, net_unit_price=Decimal("100000"),
+                status=status, actor=self.user,
+            ).order
+            for status in ("Pending", "Selesai")
+        ]
+        pending, completed = orders
+        pending_url = reverse("sales:transaction_delete", args=[pending.pk])
+        editor = User.objects.create_user(username="price-editor", module_access={"sales": "edit"})
+        self.client.force_login(editor)
+        self.assertEqual(self.client.post(pending_url).status_code, 403)
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get(pending_url).status_code, 405)
+        self.assertEqual(self.client.post(reverse("sales:transaction_delete", args=[completed.pk])).status_code, 302)
+        self.assertTrue(SalesOrder.objects.filter(pk=completed.pk).exists())
+        self.assertTrue(InventoryMovement.objects.filter(sales_line__order=completed).exists())
+
+        self.assertRedirects(self.client.post(pending_url), reverse("sales:transactions"))
+        self.assertFalse(SalesOrder.objects.filter(pk=pending.pk).exists())
+        self.assertTrue(AuditEvent.objects.filter(action="manual_sale_deleted", entity_id=str(pending.pk)).exists())
+
     def test_manual_sale_special_case_shows_warning_notification(self):
         product = self.sku.product_variant.product
         second_product = Product.objects.create(

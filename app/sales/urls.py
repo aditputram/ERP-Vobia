@@ -18,5 +18,7 @@ urlpatterns = [
     path("traffic-analysis/", views.traffic_analysis, name="traffic_analysis"),
     path("pareto-analysis/", views.pareto, name="pareto"),
     path("transactions/", views.transactions, name="transactions"),
+    path("transactions/<uuid:order_id>/edit/", views.transaction_edit, name="transaction_edit"),
+    path("transactions/<uuid:order_id>/delete/", views.transaction_delete, name="transaction_delete"),
     path("input-transaction/", views.input_transaction, name="input_transaction"),
 ]

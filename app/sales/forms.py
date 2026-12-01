@@ -99,3 +99,22 @@ ManualSaleLineFormSet = formset_factory(
     min_num=1,
     validate_min=True,
 )
+
+
+class ManualSalePriceForm(forms.Form):
+    retail_price_snapshot = forms.DecimalField(
+        label="Retail price per pcs", min_value=0, max_digits=18, decimal_places=2,
+        widget=forms.NumberInput(attrs={"aria-label": "Retail price per pcs", "inputmode": "decimal"}),
+    )
+    net_unit_price = forms.DecimalField(
+        label="Harga net per pcs", min_value=0, max_digits=18, decimal_places=4,
+        widget=forms.NumberInput(attrs={"aria-label": "Harga net per pcs", "inputmode": "decimal"}),
+    )
+
+    def clean(self):
+        data = super().clean()
+        retail = data.get("retail_price_snapshot")
+        net = data.get("net_unit_price")
+        if retail is not None and net is not None and net > retail:
+            self.add_error("net_unit_price", "Harga net per pcs tidak boleh melebihi retail price per pcs.")
+        return data

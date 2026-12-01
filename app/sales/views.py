@@ -14,12 +14,15 @@ from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Case, CharField, Count, F, Max, Min, Q, Sum, Value, When
-from django.http import HttpResponse, JsonResponse
+from django.db.models.deletion import ProtectedError
+from django.http import Http404, HttpResponse, JsonResponse
 from django.db.models.functions import TruncMonth
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 from django.utils.formats import date_format
+from django.views.decorators.http import require_http_methods, require_POST
 from openpyxl import Workbook
 
 from audit.services import record_audit
@@ -37,9 +40,9 @@ from merchandising.services.builder import historical_sales_qty_for_skus, offici
 from merchandising.services.official_projection import _selling_contexts
 from traffic.models import StoreTrafficMetric, TrafficProductMetric
 
-from .forms import ManualSaleHeaderForm, ManualSaleLineFormSet
+from .forms import ManualSaleHeaderForm, ManualSaleLineFormSet, ManualSalePriceForm
 from .models import SalesOrder, SalesOrderLine, SalesPlan, SalesPlanSKU, SalesPlanningScenario
-from .services.manual import create_manual_sales
+from .services.manual import create_manual_sales, update_manual_sale_prices
 
 
 MONTH_NAMES = [
@@ -3591,8 +3594,111 @@ def transactions(request):
         "date_to": end,
         "totals": _totals(lines),
         "statuses": SalesOrderLine.objects.exclude(current_status="").order_by().values_list("current_status", flat=True).distinct(),
+        "can_edit_transactions": request.user.is_superuser or module_level(request.user, "sales") in {"edit", "supervisor", "approve"},
+        "can_delete_transactions": request.user.is_superuser or module_level(request.user, "sales") == "approve",
         **_filter_options(),
     })
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+@transaction.atomic
+def transaction_edit(request, order_id):
+    if not (request.user.is_superuser or module_level(request.user, "sales") in {"edit", "supervisor", "approve"}):
+        raise PermissionDenied
+    order = get_object_or_404(SalesOrder, pk=order_id, import_origin=SalesOrder.ImportOrigin.MANUAL)
+    posting = request.method == "POST"
+    line_query = order.lines.select_related("sku").order_by("sku_code_snapshot")
+    if posting:
+        line_query = line_query.select_for_update(of=("self",))
+    lines = list(line_query)
+    if not lines:
+        raise Http404
+    price_version = salted_hmac("manual-sale-prices", "|".join(
+        f"{line.pk}:{line.retail_price_snapshot}:{line.net_unit_price}" for line in lines
+    )).hexdigest()
+    entries = [
+        (line, ManualSalePriceForm(
+            request.POST if posting else None,
+            prefix=str(line.pk),
+            initial={
+                "retail_price_snapshot": line.retail_price_snapshot,
+                "net_unit_price": line.net_unit_price,
+            },
+        ))
+        for line in lines
+    ]
+    back_filters = urlencode({
+        "date_from": order.order_date, "date_to": order.order_date,
+        "source": order.source_label, "q": order.order_number,
+    })
+    back_url = f'{reverse("sales:transactions")}?{back_filters}'
+    blocked = order.lines.filter(
+        Q(finance_journal_allocation__isnull=False) | Q(physical_returns__isnull=False)
+    ).exists()
+    if posting:
+        if blocked:
+            messages.error(request, "Transaksi sudah terkait jurnal Finance atau penerimaan retur.")
+        elif request.POST.get("price_version") != price_version:
+            messages.error(request, "Harga transaksi sudah berubah. Muat ulang halaman sebelum mengedit.")
+            return redirect("sales:transaction_edit", order_id=order.id)
+        elif all([form.is_valid() for _, form in entries]):
+            try:
+                with transaction.atomic():
+                    for line, form in entries:
+                        if form.has_changed():
+                            update_manual_sale_prices(line=line, actor=request.user, **form.cleaned_data)
+            except ValidationError as exc:
+                messages.error(request, " ".join(exc.messages))
+            else:
+                messages.success(request, "Harga transaksi berhasil disimpan.")
+                return redirect(back_url)
+    return render(request, "sales/transaction_edit.html", {
+        "order": order, "entries": entries, "back_url": back_url,
+        "price_version": price_version, "blocked": blocked,
+    })
+
+
+@login_required
+@require_POST
+@transaction.atomic
+def transaction_delete(request, order_id):
+    if not (request.user.is_superuser or module_level(request.user, "sales") == "approve"):
+        raise PermissionDenied
+    order = get_object_or_404(
+        SalesOrder.objects.select_for_update(), pk=order_id, import_origin=SalesOrder.ImportOrigin.MANUAL,
+    )
+    lines = list(order.lines.select_for_update(of=("self",)).order_by("sku_code_snapshot"))
+    if order.shipped_datetime or order.is_final:
+        messages.error(request, "Transaksi yang sudah dikirim atau selesai tidak dapat dihapus.")
+        return redirect("sales:transactions")
+    try:
+        with transaction.atomic():
+            order.status_history.all().delete()
+            order.lines.all().delete()
+            order.delete()
+    except ProtectedError:
+        messages.error(request, "Transaksi sudah terkait stok, retur, jurnal Finance, atau import.")
+    else:
+        record_audit(
+            actor=request.user,
+            action="manual_sale_deleted",
+            entity_type="sales.salesorder",
+            entity_id=order_id,
+            before_values={
+                "order_number": order.order_number,
+                "source": order.display_source,
+                "order_date": order.order_date.isoformat(),
+                "status": order.current_status,
+                "lines": [
+                    {"sku": line.sku_code_snapshot, "qty": line.quantity,
+                     "gross": str(line.total_gross_sales), "net": str(line.total_net_sales)}
+                    for line in lines
+                ],
+            },
+        )
+        messages.success(request, f"Transaksi {order.order_number} berhasil dihapus.")
+    return redirect("sales:transactions")
 
 
 @login_required

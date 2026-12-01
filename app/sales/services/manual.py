@@ -141,3 +141,32 @@ def create_manual_sale(*, source_label, order_number, order_datetime, sku, quant
         actor=actor,
         shipped=shipped,
     )[0]
+
+
+def update_manual_sale_prices(*, line, retail_price_snapshot, net_unit_price, actor):
+    gross = (line.quantity * retail_price_snapshot).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    net = (line.quantity * net_unit_price).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+    margin = net - line.total_cogs if line.total_cogs is not None else None
+    values = {
+        "retail_price_snapshot": retail_price_snapshot,
+        "net_unit_price": net_unit_price,
+        "total_gross_sales": gross,
+        "total_net_sales": net,
+        "gpm": margin,
+        "gpm_rate": (margin / gross).quantize(Decimal("0.00000001"), rounding=ROUND_HALF_UP)
+        if margin is not None and gross else None,
+    }
+    before = {field: str(getattr(line, field)) for field in values}
+    for field, value in values.items():
+        setattr(line, field, value)
+    line.full_clean()
+    line.save(update_fields=values.keys())
+    record_audit(
+        actor=actor,
+        action="manual_sale_prices_updated",
+        entity_type="sales.salesorderline",
+        entity_id=line.id,
+        before_values=before,
+        after_values={field: str(value) for field, value in values.items()},
+        metadata={"business_key": line.business_key},
+    )

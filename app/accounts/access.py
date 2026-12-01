@@ -35,7 +35,9 @@ MODULE_TABS = {
             ("sales:product_performance", "sales:pivot_analysis", "sales:traffic_analysis"),
         ),
         ("pareto", "Pareto Analysis", "Sales", ("sales:pareto",)),
-        ("transactions", "Transaction", "Sales", ("sales:transactions",)),
+        ("transactions", "Transaction", "Sales", (
+            "sales:transactions", "sales:transaction_edit", "sales:transaction_delete",
+        )),
         ("input_transaction", "Input Transaction", "Sales", ("sales:input_transaction",)),
         (
             "data_import",

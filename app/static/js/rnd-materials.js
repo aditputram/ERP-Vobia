@@ -8,6 +8,32 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
+  document.querySelector("[data-design-category-list]")?.addEventListener("change", async (event) => {
+    const select = event.target.closest("[data-design-category]");
+    if (!select?.value) return;
+    const form = select.form;
+    const label = form.parentElement.querySelector(".rnd-design-category-label");
+    const body = new FormData(form);
+    select.disabled = true;
+    label.textContent = "Menyimpan…";
+
+    try {
+      const response = await fetch(form.action, {
+        method: "POST",
+        body,
+        headers: { "X-Requested-With": "XMLHttpRequest" },
+      });
+      if (!response.ok) throw new Error("Gagal menyimpan kategori");
+      const saved = await response.json();
+      label.textContent = saved.label;
+      form.remove();
+    } catch (error) {
+      label.textContent = "Kategori gagal disimpan. Coba lagi.";
+      select.value = "";
+      select.disabled = false;
+    }
+  });
+
   document.querySelectorAll("[data-material-formset]").forEach((formset) => {
     const rows = formset.querySelector("[data-material-rows]");
     const template = formset.querySelector("[data-material-template]");

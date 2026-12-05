@@ -41,6 +41,7 @@ urlpatterns = [
     ),
     path("designing/<uuid:design_id>/", views.design_detail, name="design_detail"),
     path("designing/<uuid:design_id>/file/", views.design_file, name="design_file"),
+    path("designing/<uuid:design_id>/category/", views.design_set_category, name="design_set_category"),
     path("designing/<uuid:design_id>/recommend/", views.design_recommend, name="design_recommend"),
     path(
         "designing/<uuid:design_id>/cancel-recommendation/",

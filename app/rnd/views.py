@@ -9,7 +9,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Case, Count, IntegerField, Prefetch, Q, Value, When
-from django.http import FileResponse, Http404, HttpResponse, HttpResponseForbidden
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -177,10 +177,10 @@ def designing(request):
     request.session["active_module"] = "rnd"
     _purge_expired_designs()
     active_tab = "recommendation" if request.GET.get("tab") == "recommendation" else "design"
-    can_upload = _can_edit_rnd(request.user)
+    can_edit_designs = _can_edit_rnd(request.user)
     form = DesignAssetForm(request.POST or None, request.FILES or None)
     if request.method == "POST":
-        if not can_upload:
+        if not can_edit_designs:
             return HttpResponseForbidden("Upload Design memerlukan akses Edit atau Approve R&D.")
         if form.is_valid():
             design = form.save(commit=False)
@@ -203,19 +203,47 @@ def designing(request):
         designs = designs.filter(category=category)
     else:
         category = ""
+    if active_tab == "recommendation":
+        designs = designs.filter(recommended_at__isnull=False).order_by("-recommended_at")
     return render(
         request,
         "rnd/designing.html",
         {
             "form": form,
-            "can_upload": can_upload,
+            "can_edit_designs": can_edit_designs,
             "active_tab": active_tab,
             "category_choices": DesignAsset.Category.choices,
             "selected_category": category,
             "designs": designs,
-            "recommended_designs": designs.filter(recommended_at__isnull=False).order_by("-recommended_at"),
         },
     )
+
+
+@login_required
+@require_POST
+@transaction.atomic
+def design_set_category(request, design_id):
+    if not _can_edit_rnd(request.user):
+        return HttpResponseForbidden("Pengisian kategori memerlukan akses Edit R&D.")
+    category = request.POST.get("category")
+    if category not in DesignAsset.Category.values:
+        return JsonResponse({"error": "Pilih kategori yang tersedia."}, status=400)
+
+    design = get_object_or_404(DesignAsset.objects.select_for_update(), id=design_id)
+    if not design.category:
+        design.category = category
+        design.save(update_fields=("category", "updated_at"))
+        record_audit(
+            actor=request.user,
+            action="rnd_design_category_set",
+            entity_type="rnd.design_asset",
+            entity_id=design.id,
+            after_values={"category": design.category},
+        )
+
+    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        return JsonResponse({"label": design.get_category_display()})
+    return redirect("rnd:designing")
 
 
 @login_required

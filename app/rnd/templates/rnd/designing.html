@@ -8,10 +8,10 @@
         <h1>Design Library</h1>
         <p>Ruang visual anak drafting. Foto yang direkomendasikan tetap menjadi ide dan belum otomatis masuk ke Collection.</p>
     </div>
-    {% if can_upload %}<div class="header-actions"><button class="secondary-button" type="button" data-rnd-panel-toggle aria-controls="upload-design-panel" aria-expanded="{% if form.is_bound %}true{% else %}false{% endif %}">Upload Design</button></div>{% endif %}
+    {% if can_edit_designs %}<div class="header-actions"><button class="secondary-button" type="button" data-rnd-panel-toggle aria-controls="upload-design-panel" aria-expanded="{% if form.is_bound %}true{% else %}false{% endif %}">Upload Design</button></div>{% endif %}
 </header>
 
-{% if can_upload %}
+{% if can_edit_designs %}
 <section class="panel narrow-panel" id="upload-design-panel"{% if not form.is_bound %} hidden{% endif %}>
     <div class="panel-header"><div><p class="eyebrow">UPLOAD</p><h2>Tambah Foto Design</h2></div></div>
     <form class="stack-form" method="post" enctype="multipart/form-data">
@@ -46,25 +46,38 @@
             <button class="secondary-button" type="submit">Filter</button>
         </form>
     </div>
-    {% if active_tab == 'design' %}
-    <div class="rnd-design-grid">
+    <div class="rnd-design-grid" data-design-category-list>
         {% for design in designs %}
-        <a class="rnd-design-card" href="{% url 'rnd:design_detail' design.id %}">
-            <div class="rnd-design-image"><img src="{% url 'rnd:design_file' design.id %}?size=card&amp;v={{ design.created_at|date:'U' }}" alt="{{ design.original_name }}" loading="lazy" decoding="async"></div>
-            <div class="rnd-design-copy"><strong>{{ design.original_name }}</strong><small>{% if design.category %}{{ design.get_category_display }} · {% endif %}{{ design.created_at|date:"d M Y · H:i" }}{% if design.recommended_at %} · Direkomendasikan{% endif %}</small></div>
-        </a>
-        {% empty %}<p class="empty-state rnd-design-empty">{% if selected_category %}Belum ada desain di kategori ini.{% else %}Belum ada foto Design.{% endif %}</p>{% endfor %}
+        <article class="rnd-design-card">
+            <a class="rnd-design-card-link" href="{% url 'rnd:design_detail' design.id %}">
+                <div class="rnd-design-image"><img src="{% url 'rnd:design_file' design.id %}?size=card&amp;v={{ design.created_at|date:'U' }}" alt="{{ design.original_name }}" loading="lazy" decoding="async"></div>
+                <div class="rnd-design-copy">
+                    <strong>{{ design.original_name }}</strong>
+                    <small>{% if active_tab == 'recommendation' %}Direkomendasikan {{ design.recommended_at|date:"d M Y · H:i" }}{% else %}{{ design.created_at|date:"d M Y · H:i" }}{% if design.recommended_at %} · Direkomendasikan{% endif %}{% endif %}</small>
+                </div>
+            </a>
+            {% if design.category or can_edit_designs %}
+            <div class="rnd-design-category">
+                {% if not design.category %}
+                <form method="post" action="{% url 'rnd:design_set_category' design.id %}">
+                    {% csrf_token %}
+                    <select name="category" data-design-category aria-label="Pilih kategori untuk {{ design.original_name }}" required>
+                        <option value="">Pilih kategori</option>
+                        {% for value, label in category_choices %}
+                        <option value="{{ value }}">{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                    <noscript><button class="secondary-button" type="submit">Simpan kategori</button></noscript>
+                </form>
+                {% endif %}
+                <span class="rnd-design-category-label" role="status">{{ design.get_category_display }}</span>
+            </div>
+            {% endif %}
+        </article>
+        {% empty %}
+        <p class="empty-state rnd-design-empty">{% if active_tab == 'recommendation' %}{% if selected_category %}Belum ada desain yang direkomendasikan di kategori ini.{% else %}Belum ada Design yang direkomendasikan.{% endif %}{% elif selected_category %}Belum ada desain di kategori ini.{% else %}Belum ada foto Design.{% endif %}</p>
+        {% endfor %}
     </div>
-    {% else %}
-    <div class="rnd-design-grid">
-        {% for design in recommended_designs %}
-        <a class="rnd-design-card" href="{% url 'rnd:design_detail' design.id %}">
-            <div class="rnd-design-image"><img src="{% url 'rnd:design_file' design.id %}?size=card&amp;v={{ design.created_at|date:'U' }}" alt="{{ design.original_name }}" loading="lazy" decoding="async"></div>
-            <div class="rnd-design-copy"><strong>{{ design.original_name }}</strong><small>{% if design.category %}{{ design.get_category_display }} · {% endif %}Direkomendasikan {{ design.recommended_at|date:"d M Y · H:i" }}</small></div>
-        </a>
-        {% empty %}<p class="empty-state rnd-design-empty">{% if selected_category %}Belum ada desain yang direkomendasikan di kategori ini.{% else %}Belum ada Design yang direkomendasikan.{% endif %}</p>{% endfor %}
-    </div>
-    {% endif %}
 </section>
-<script src="{% static 'js/rnd-materials.js' %}?v=20260908-02" defer></script>
+<script src="{% static 'js/rnd-materials.js' %}?v=20261205-01" defer></script>
 {% endblock %}

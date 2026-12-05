@@ -229,6 +229,53 @@ class RndWorkflowTests(TestCase):
 
         self.assertEqual(list(response.context["collections"]), [latest, older])
 
+    def test_collection_and_development_search_preserve_totals_and_scope(self):
+        drafting = Collection.objects.create(code="COL-001", name="Draft Collection")
+        active = Collection.objects.create(
+            code="COL-012", name="Kaldera Series", development_started_at=timezone.now(),
+        )
+        other = Collection.objects.create(
+            code="COL-013", name="Another Series", development_started_at=timezone.now(),
+        )
+        for collection, code in ((drafting, "RND-DRAFT"), (active, "RND-DENIM"), (active, "RND-DENIM-2")):
+            self._product(collection, code)
+        final_product = self._product(active, "RND-JACKET")
+        final_product.development_stage = DevelopmentProduct.DevelopmentStage.FINAL
+        final_product.prototype_number = 1
+        final_product.save(update_fields=["development_stage", "prototype_number"])
+        self._product(other, "RND-SHIRT")
+        self.client.force_login(self.rnd_editor)
+
+        for list_route, detail_route in (
+            ("rnd:dashboard", "rnd:collection_detail"),
+            ("rnd:development_list", "rnd:development_detail"),
+        ):
+            with self.subTest(route=list_route):
+                listing = reverse(list_route)
+                detail_url = reverse(detail_route, args=[active.id])
+                for query in ("  kALDERA ", "col-012", "denim", "Product RND-DENIM"):
+                    result = self.client.get(listing, {"q": query})
+                    self.assertContains(result, 'name="q"')
+                    hit, = result.context["collections"]
+                    self.assertEqual(hit, active)
+                    self.assertEqual(hit.product_count, 3)
+                    self.assertEqual(hit.final_count, 1)
+                by_product = self.client.get(listing, {"q": "denim"})
+                self.assertContains(by_product, f'{detail_url}?q=denim')
+                self.assertFalse(self.client.get(listing, {"q": "missing"}).context["collections"])
+
+                detail = self.client.get(detail_url, {"q": "denim"})
+                self.assertEqual(detail.context["product_count"], 3)
+                self.assertEqual(
+                    [product.working_code for product in detail.context["products"]],
+                    ["RND-DENIM", "RND-DENIM-2"],
+                )
+
+        self.assertEqual(self.client.get(reverse("rnd:dashboard"), {"q": "Kaldera"}).context["collection_count"], 3)
+        self.assertEqual(list(self.client.get(reverse("rnd:dashboard"), {"q": "rnd-draft"}).context["collections"]), [drafting])
+        self.assertFalse(self.client.get(reverse("rnd:development_list"), {"q": "rnd-draft"}).context["collections"])
+        self.assertEqual(detail.context["final_count"], 1)
+
     def test_designing_upload_and_approve_only_recommendation(self):
         self.client.force_login(self.rnd_editor)
         page = self.client.get(reverse("rnd:designing"))

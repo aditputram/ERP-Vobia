@@ -6,14 +6,17 @@
     <div class="header-actions">{% if tab_permissions.rnd.collections %}<a class="secondary-button" href="{% url 'rnd:collection_detail' collection.id %}">Buka Collection</a>{% endif %}<a class="secondary-button" href="{% url 'rnd:development_list' %}">Daftar Development</a></div>
 </header>
 <section class="metric-grid five">
-    <article class="metric-card"><span>Total Product</span><strong>{{ products|length }}</strong></article>
-    <article class="metric-card"><span>Pembelian Material</span><strong>{{ material_count }} / {{ products|length }}</strong></article>
-    <article class="metric-card"><span>Sampling</span><strong>{{ sampling_count }} / {{ products|length }}</strong></article>
-    <article class="metric-card"><span>Prototype</span><strong>{{ prototype_count }} / {{ products|length }}</strong></article>
-    <article class="metric-card"><span>Final Development</span><strong>{{ final_count }} / {{ products|length }}</strong></article>
+    <article class="metric-card"><span>Total Product</span><strong>{{ product_count }}</strong></article>
+    <article class="metric-card"><span>Pembelian Material</span><strong>{{ material_count }} / {{ product_count }}</strong></article>
+    <article class="metric-card"><span>Sampling</span><strong>{{ sampling_count }} / {{ product_count }}</strong></article>
+    <article class="metric-card"><span>Prototype</span><strong>{{ prototype_count }} / {{ product_count }}</strong></article>
+    <article class="metric-card"><span>Final Development</span><strong>{{ final_count }} / {{ product_count }}</strong></article>
 </section>
 <section class="panel section-gap">
-    <div class="panel-header"><div><p class="eyebrow">PRODUCT PROGRESS</p><h2>Tahapan per Product</h2></div></div>
+    <div class="panel-header">
+        <div><p class="eyebrow">PRODUCT PROGRESS</p><h2>Tahapan per Product</h2></div>
+        {% include "rnd/_search_form.html" with search_label="Cari Product" search_placeholder="Nama atau kode product" %}
+    </div>
     <div class="rnd-product-grid">
         {% for product in products %}<article class="rnd-product-card">
             <div class="rnd-product-card-top"><span class="pill">{{ product.category|default:"Belum berkategori" }}</span><span class="status-chip"><span></span>{{ product.development_stage_label }}</span></div>
@@ -29,7 +32,9 @@
                 {% elif product.development_stage == 'FINAL' %}<p class="message success">Product sudah Final Development.</p>{% endif %}
             </div>
             <div class="rnd-product-card-footer"><span>{{ product.development_stage_label }}</span><a href="{% if product.development_stage == 'NOT_STARTED' %}{% url 'rnd:product_detail' product.id %}{% else %}{% url 'rnd:development_product_detail' product.id %}{% endif %}"><strong>{% if product.development_stage == 'NOT_STARTED' %}Buka Dokumen{% else %}Buka Timeline{% endif %} <span aria-hidden="true">→</span></strong></a></div>
-        </article>{% endfor %}
+        </article>
+        {% empty %}<p class="empty-state rnd-design-empty">{% if search_query %}Tidak ada Product yang cocok dengan “{{ search_query }}”.{% else %}Belum ada Product dalam Collection ini.{% endif %}</p>
+        {% endfor %}
     </div>
 </section>
 {% endblock %}

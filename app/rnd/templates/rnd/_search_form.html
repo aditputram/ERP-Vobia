@@ -1,0 +1,7 @@
+<form method="get" action="{{ request.path }}" role="search" aria-label="{{ search_label }}" class="report-filter compact-filter">
+    <label>{{ search_label }}
+        <input type="search" name="q" value="{{ search_query }}" placeholder="{{ search_placeholder }}" autocomplete="off">
+    </label>
+    <button class="secondary-button" type="submit">Cari</button>
+    {% if search_query %}<a class="secondary-button" href="{{ request.path }}">Reset</a>{% endif %}
+</form>

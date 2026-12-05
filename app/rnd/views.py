@@ -8,7 +8,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Case, Count, IntegerField, Prefetch, Q, Value, When
+from django.db.models import Case, Count, Exists, IntegerField, OuterRef, Prefetch, Q, Value, When
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -149,6 +149,21 @@ def _purge_expired_designs():
         _delete_design_asset(design, actor=None, action="rnd_design_expired")
 
 
+def _product_search_filter(query):
+    return Q(name__icontains=query) | Q(working_code__icontains=query)
+
+
+def _search_collections(collections, query):
+    if not query:
+        return collections
+    matching_products = DevelopmentProduct.objects.filter(collection_id=OuterRef("pk")).filter(
+        _product_search_filter(query)
+    )
+    return collections.annotate(matches_product=Exists(matching_products)).filter(
+        Q(name__icontains=query) | Q(code__icontains=query) | Q(matches_product=True)
+    )
+
+
 @login_required
 def dashboard(request):
     request.session["active_module"] = "rnd"
@@ -170,8 +185,9 @@ def dashboard(request):
     collection_count = collections.count()
     development_count = collections.filter(development_started_at__isnull=False).count()
     marketing_review_count = collections.filter(status=Collection.Status.MARKETING_REVIEW).count()
+    search_query = request.GET.get("q", "").strip()
     collections = sorted(
-        collections,
+        _search_collections(collections, search_query),
         key=lambda collection: tuple(map(int, findall(r"\d+", collection.code))) or (0,),
         reverse=True,
     )
@@ -180,6 +196,7 @@ def dashboard(request):
         "rnd/dashboard.html",
         {
             "collections": collections,
+            "search_query": search_query,
             "collection_count": collection_count,
             "development_count": development_count,
             "marketing_review_count": marketing_review_count,
@@ -550,12 +567,15 @@ def collection_detail(request, collection_id):
         document_status=DevelopmentProduct.DocumentStatus.APPROVED
     ).count()
     all_documents_approved = product_count > 0 and approved_document_count == product_count
+    search_query = request.GET.get("q", "").strip()
     return render(
         request,
         "rnd/collection_detail.html",
         {
             "collection": collection,
-            "products": products,
+            "products": products.filter(_product_search_filter(search_query)) if search_query else products,
+            "product_count": product_count,
+            "search_query": search_query,
             "product_form": product_form,
             "material_formset": material_formset,
             "editable": editable,
@@ -595,10 +615,14 @@ def development_list(request):
             ),
         )
     )
+    search_query = request.GET.get("q", "").strip()
     return render(
         request,
         "rnd/development_list.html",
-        {"collections": collections},
+        {
+            "collections": _search_collections(collections, search_query),
+            "search_query": search_query,
+        },
     )
 
 
@@ -611,13 +635,11 @@ def development_detail(request, collection_id):
         ),
         id=collection_id,
     )
-    products = list(
-        collection.products.select_related("rnd_approved_by").annotate(
-            purchased_material_count=Count(
-                "stage_dates__purchased_materials",
-                filter=Q(stage_dates__stage_key="material_purchase"),
-                distinct=True,
-            )
+    products = collection.products.select_related("rnd_approved_by").annotate(
+        purchased_material_count=Count(
+            "stage_dates__purchased_materials",
+            filter=Q(stage_dates__stage_key="material_purchase"),
+            distinct=True,
         )
     )
     material_count = sum(bool(product.purchased_material_count) for product in products)
@@ -637,12 +659,15 @@ def development_detail(request, collection_id):
         product.development_stage == DevelopmentProduct.DevelopmentStage.FINAL
         for product in products
     )
+    search_query = request.GET.get("q", "").strip()
     return render(
         request,
         "rnd/development_detail.html",
         {
             "collection": collection,
-            "products": products,
+            "products": products.filter(_product_search_filter(search_query)) if search_query else products,
+            "product_count": len(products),
+            "search_query": search_query,
             "material_count": material_count,
             "sampling_count": sampling_count,
             "prototype_count": prototype_count,

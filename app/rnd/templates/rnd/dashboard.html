@@ -11,16 +11,19 @@
     <article class="metric-card"><span>Marketing Review</span><strong>{{ marketing_review_count }}</strong></article>
 </section>
 <section class="panel section-gap">
-    <div class="panel-header"><div><p class="eyebrow">PROJECT PIPELINE</p><h2>Daftar Collection</h2></div></div>
+    <div class="panel-header">
+        <div><p class="eyebrow">PROJECT PIPELINE</p><h2>Daftar Collection</h2></div>
+        {% include "rnd/_search_form.html" with search_label="Cari Collection / Product" search_placeholder="Nama atau kode" %}
+    </div>
     <div class="rnd-product-grid">
-        {% for collection in collections %}<a class="rnd-product-card rnd-collection-card" href="{% url 'rnd:collection_detail' collection.id %}">
+        {% for collection in collections %}<a class="rnd-product-card rnd-collection-card" href="{% url 'rnd:collection_detail' collection.id %}{% if collection.matches_product %}?q={{ search_query|urlencode }}{% endif %}">
             <div class="rnd-product-card-top"><span class="pill">{{ collection.code }}</span><span class="status-chip"><span></span>{{ collection.get_status_display }}</span></div>
             <div class="rnd-collection-covers">
                 {% for product in collection.cover_products|slice:":4" %}<div class="rnd-collection-cover-item"><img src="{% url 'rnd:product_file' product.id 'product-cover' %}?size=card&amp;v={{ product.updated_at|date:'U' }}" alt="Product cover {{ product.name }}" loading="lazy" decoding="async"></div>{% empty %}<div class="rnd-collection-cover-empty">Cover Product belum tersedia</div>{% endfor %}
             </div>
             <div class="rnd-product-card-copy"><h3>{{ collection.name }}</h3><p>{{ collection.product_count }} Product · {{ collection.final_count }} / {{ collection.product_count }} Final Development</p></div>
             <div class="rnd-product-card-footer"><span>{{ collection.get_status_display }}</span><strong>Buka Collection <span aria-hidden="true">→</span></strong></div>
-        </a>{% empty %}<p class="empty-state rnd-design-empty">Belum ada Collection R&amp;D.</p>{% endfor %}
+        </a>{% empty %}<p class="empty-state rnd-design-empty">{% if search_query %}Tidak ada Collection yang cocok dengan “{{ search_query }}”.{% else %}Belum ada Collection R&amp;D.{% endif %}</p>{% endfor %}
     </div>
 </section>
 {% endblock %}

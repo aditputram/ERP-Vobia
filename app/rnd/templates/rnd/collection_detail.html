@@ -8,12 +8,15 @@
 </header>
 <section class="metric-grid">
     <article class="metric-card"><span>Status Collection</span><strong>{{ collection.get_status_display }}</strong></article>
-    <article class="metric-card"><span>Total Product</span><strong>{{ products|length }}</strong></article>
+    <article class="metric-card"><span>Total Product</span><strong>{{ product_count }}</strong></article>
     <article class="metric-card"><span>Gate Final Development</span><strong>{% if all_final %}Siap{% else %}Belum siap{% endif %}</strong></article>
-    <article class="metric-card rnd-development-gate"><span>Gate Development</span>{% if collection.development_started_at %}<strong class="metric-text">Sudah dimulai</strong><a class="secondary-button" href="{% url 'rnd:development_detail' collection.id %}">Buka Development</a>{% else %}<strong class="metric-text">{% if all_documents_approved %}Siap{% else %}{{ approved_document_count }} / {{ products|length }} Approved{% endif %}</strong><form method="post" action="{% url 'rnd:collection_start_development' collection.id %}">{% csrf_token %}<button class="primary-button" type="submit"{% if not all_documents_approved or not can_start_development %} disabled{% endif %}>Lanjut Development</button></form>{% endif %}</article>
+    <article class="metric-card rnd-development-gate"><span>Gate Development</span>{% if collection.development_started_at %}<strong class="metric-text">Sudah dimulai</strong><a class="secondary-button" href="{% url 'rnd:development_detail' collection.id %}">Buka Development</a>{% else %}<strong class="metric-text">{% if all_documents_approved %}Siap{% else %}{{ approved_document_count }} / {{ product_count }} Approved{% endif %}</strong><form method="post" action="{% url 'rnd:collection_start_development' collection.id %}">{% csrf_token %}<button class="primary-button" type="submit"{% if not all_documents_approved or not can_start_development %} disabled{% endif %}>Lanjut Development</button></form>{% endif %}</article>
 </section>
 <section class="panel section-gap">
-    <div class="panel-header"><div><p class="eyebrow">PRODUCT DEVELOPMENT</p><h2>Product dalam Collection</h2></div></div>
+    <div class="panel-header">
+        <div><p class="eyebrow">PRODUCT DEVELOPMENT</p><h2>Product dalam Collection</h2></div>
+        {% include "rnd/_search_form.html" with search_label="Cari Product" search_placeholder="Nama atau kode product" %}
+    </div>
     {% if products %}<div class="rnd-product-grid">
         {% for product in products %}<article class="rnd-product-card">
             <a class="rnd-product-card-link" href="{% url 'rnd:product_detail' product.id %}">
@@ -23,7 +26,7 @@
             </a>
             <div class="rnd-product-card-footer"><span>{% if collection.development_started_at %}{{ product.development_stage_label }}{% elif product.document_status == 'APPROVED' %}Menunggu Development{% else %}{{ product.get_status_display }}{% endif %}</span><div class="rnd-product-card-actions"><a href="{% url 'rnd:product_detail' product.id %}"><strong>Buka dokumen <span aria-hidden="true">→</span></strong></a>{% if can_delete_products %}<form method="post" action="{% url 'rnd:product_delete' product.id %}" onsubmit="return confirm('Hapus Product {{ product.name|escapejs }} dari Collection beserta BOM, dokumen, dan riwayat Development-nya? Tindakan ini tidak dapat dibatalkan.');">{% csrf_token %}<button type="submit">Delete Product</button></form>{% endif %}</div></div>
         </article>{% endfor %}
-    </div>{% else %}<div class="empty-state">Belum ada Product dalam Collection ini.</div>{% endif %}
+    </div>{% else %}<div class="empty-state">{% if search_query %}Tidak ada Product yang cocok dengan “{{ search_query }}”.{% else %}Belum ada Product dalam Collection ini.{% endif %}</div>{% endif %}
 </section>
 {% if editable %}<section class="panel section-gap" id="add-product-panel"{% if not product_form.is_bound %} hidden{% endif %}><div class="panel-header"><div><p class="eyebrow">ADD PRODUCT</p><h2>Tambah Product</h2></div></div><form method="post" enctype="multipart/form-data" class="stack-form">{% csrf_token %}{{ product_form.as_p }}{% include "rnd/_material_formset.html" %}<button class="secondary-button" type="submit">Tambah Product</button></form></section>{% endif %}
 <section class="panel section-gap">

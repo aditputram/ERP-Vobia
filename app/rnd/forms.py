@@ -21,6 +21,11 @@ from .models import (
 
 
 class DesignAssetForm(forms.ModelForm):
+    category = forms.ChoiceField(
+        label="Product Category",
+        choices=[("", "Pilih kategori"), *DesignAsset.Category.choices],
+    )
+
     FILE_MAX_BYTES = 10 * 1024 * 1024
     IMAGE_MAX_EDGE = 2400
     IMAGE_MAX_PIXELS = 40_000_000
@@ -32,7 +37,7 @@ class DesignAssetForm(forms.ModelForm):
 
     class Meta:
         model = DesignAsset
-        fields = ("image",)
+        fields = ("category", "image")
         labels = {"image": "Upload Foto Design"}
         help_texts = {"image": "JPG, PNG, atau WebP. Maksimal 10 MB."}
         widgets = {"image": forms.FileInput(attrs={"accept": ".jpg,.jpeg,.png,.webp"})}

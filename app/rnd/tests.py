@@ -237,18 +237,26 @@ class RndWorkflowTests(TestCase):
 
         invalid = self.client.post(
             reverse("rnd:designing"),
-            {"image": SimpleUploadedFile("invalid.pdf", b"%PDF-1.4", content_type="application/pdf")},
+            {
+                "category": DesignAsset.Category.SHIRT,
+                "image": SimpleUploadedFile("invalid.pdf", b"%PDF-1.4", content_type="application/pdf"),
+            },
         )
         self.assertEqual(invalid.status_code, 200)
         self.assertContains(invalid, 'id="upload-design-panel">')
+        self.assertFormError(invalid.context["form"], "image", "Foto harus berupa JPG, PNG, atau WebP yang valid.")
 
         uploaded = self.client.post(
             reverse("rnd:designing"),
-            {"image": self._image("draft-flannel.png", size=(2600, 20))},
+            {
+                "category": DesignAsset.Category.SHIRT,
+                "image": self._image("draft-flannel.png", size=(2600, 20)),
+            },
         )
         self.assertRedirects(uploaded, reverse("rnd:designing"))
         design = DesignAsset.objects.get()
         self.assertEqual(design.original_name, "draft-flannel.webp")
+        self.assertEqual(design.category, DesignAsset.Category.SHIRT)
         self.assertTrue(design.image.name.endswith(".webp"))
         design.image.open("rb")
         stored_image = Image.open(design.image)
@@ -347,6 +355,46 @@ class RndWorkflowTests(TestCase):
         )
         self.client.logout()
         self.assertEqual(self.client.get(reverse("rnd:design_file", args=[design.id])).status_code, 302)
+
+    def test_design_library_requires_valid_category_and_filters_both_tabs(self):
+        self.client.force_login(self.rnd_editor)
+        library = reverse("rnd:designing")
+        for category in ("", "invalid"):
+            with self.subTest(category=category):
+                response = self.client.post(library, {"category": category, "image": self._image()})
+                self.assertIn("category", response.context["form"].errors)
+        self.assertFalse(DesignAsset.objects.exists())
+
+        outer = DesignAsset.objects.create(
+            image=self._image("outer.png"),
+            original_name="outer.png",
+            category=DesignAsset.Category.OUTER,
+            recommended_at=timezone.now(),
+        )
+        legacy = DesignAsset.objects.create(image=self._image("legacy.png"), original_name="legacy.png")
+        bag = DesignAsset.objects.create(
+            image=self._image("bag.png"),
+            original_name="bag.png",
+            category=DesignAsset.Category.BAG,
+            recommended_at=timezone.now(),
+        )
+        outer_draft = DesignAsset.objects.create(
+            image=self._image("outer-draft.png"),
+            original_name="outer-draft.png",
+            category=DesignAsset.Category.OUTER,
+        )
+        all_designs = self.client.get(library)
+        self.assertQuerySetEqual(all_designs.context["designs"], [outer_draft, bag, legacy, outer])
+        filtered = self.client.get(library, {"category": "outer"})
+        self.assertQuerySetEqual(filtered.context["designs"], [outer_draft, outer])
+        self.assertContains(filtered, '<option value="outer" selected>Outer</option>', html=True)
+        self.assertNotContains(filtered, legacy.original_name)
+        self.assertNotContains(filtered, bag.original_name)
+        self.assertContains(filtered, '?tab=recommendation&amp;category=outer')
+        recommended = self.client.get(library, {"tab": "recommendation", "category": "outer"})
+        self.assertQuerySetEqual(recommended.context["recommended_designs"], [outer])
+        self.assertContains(recommended, outer.original_name)
+        self.assertNotContains(recommended, outer_draft.original_name)
 
     def test_rnd_notifications_exclude_actor_and_support_read_actions(self):
         design = DesignAsset.objects.create(
@@ -487,7 +535,7 @@ class RndWorkflowTests(TestCase):
         for number in range(3):
             self.client.post(
                 reverse("rnd:designing"),
-                {"image": self._image(f"design-{number}.png")},
+                {"category": DesignAsset.Category.OUTER, "image": self._image(f"design-{number}.png")},
             )
         newest, middle, oldest = DesignAsset.objects.order_by("-created_at", "-id")
 

@@ -69,8 +69,19 @@ class Collection(UUIDTimestampedModel):
 
 
 class DesignAsset(UUIDTimestampedModel):
+    class Category(models.TextChoices):
+        OUTER = "outer", "Outer"
+        SHIRT = "shirt", "Shirt"
+        T_SHIRT = "t-shirt", "T-Shirt"
+        PANTS = "pants", "Pants"
+        HEADWEAR = "headwear", "Headwear"
+        SANDALS = "sandals", "Sandals"
+        BAG = "bag", "Bag"
+        ACCESSORIES = "accessories", "Accessories"
+
     image = models.FileField(upload_to="rnd/designing/")
     original_name = models.CharField(max_length=255)
+    category = models.CharField(max_length=16, choices=Category.choices, blank=True)
     uploaded_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,

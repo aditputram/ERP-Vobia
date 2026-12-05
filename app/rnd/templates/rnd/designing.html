@@ -24,28 +24,45 @@
 
 <section class="panel section-gap">
     <nav class="rnd-design-tabs" aria-label="Design Library">
-        <a class="{% if active_tab == 'design' %}is-active{% endif %}" href="{% url 'rnd:designing' %}?tab=design"{% if active_tab == 'design' %} aria-current="page"{% endif %}>Design</a>
-        <a class="{% if active_tab == 'recommendation' %}is-active{% endif %}" href="{% url 'rnd:designing' %}?tab=recommendation"{% if active_tab == 'recommendation' %} aria-current="page"{% endif %}>Recommendation</a>
+        <a class="{% if active_tab == 'design' %}is-active{% endif %}" href="{% url 'rnd:designing' %}?tab=design{% if selected_category %}&amp;category={{ selected_category|urlencode }}{% endif %}"{% if active_tab == 'design' %} aria-current="page"{% endif %}>Design</a>
+        <a class="{% if active_tab == 'recommendation' %}is-active{% endif %}" href="{% url 'rnd:designing' %}?tab=recommendation{% if selected_category %}&amp;category={{ selected_category|urlencode }}{% endif %}"{% if active_tab == 'recommendation' %} aria-current="page"{% endif %}>Recommendation</a>
     </nav>
+    <div class="panel-header">
+        {% if active_tab == 'design' %}
+        <h2>Semua Desain</h2>
+        {% else %}
+        <div><p class="eyebrow">SHORTLIST</p><h2>Direkomendasikan untuk Collection Baru</h2></div>
+        {% endif %}
+        <form class="report-filter compact-filter" method="get" action="{% url 'rnd:designing' %}">
+            <input type="hidden" name="tab" value="{{ active_tab }}">
+            <label>Product Category
+                <select name="category">
+                    <option value="">Semua kategori</option>
+                    {% for value, label in category_choices %}
+                    <option value="{{ value }}"{% if selected_category == value %} selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <button class="secondary-button" type="submit">Filter</button>
+        </form>
+    </div>
     {% if active_tab == 'design' %}
-    <div class="panel-header"><h2>Semua Desain</h2></div>
     <div class="rnd-design-grid">
         {% for design in designs %}
         <a class="rnd-design-card" href="{% url 'rnd:design_detail' design.id %}">
             <div class="rnd-design-image"><img src="{% url 'rnd:design_file' design.id %}?size=card&amp;v={{ design.created_at|date:'U' }}" alt="{{ design.original_name }}" loading="lazy" decoding="async"></div>
-            <div class="rnd-design-copy"><strong>{{ design.original_name }}</strong><small>{{ design.created_at|date:"d M Y · H:i" }}{% if design.recommended_at %} · Direkomendasikan{% endif %}</small></div>
+            <div class="rnd-design-copy"><strong>{{ design.original_name }}</strong><small>{% if design.category %}{{ design.get_category_display }} · {% endif %}{{ design.created_at|date:"d M Y · H:i" }}{% if design.recommended_at %} · Direkomendasikan{% endif %}</small></div>
         </a>
-        {% empty %}<p class="empty-state rnd-design-empty">Belum ada foto Design.</p>{% endfor %}
+        {% empty %}<p class="empty-state rnd-design-empty">{% if selected_category %}Belum ada desain di kategori ini.{% else %}Belum ada foto Design.{% endif %}</p>{% endfor %}
     </div>
     {% else %}
-    <div class="panel-header"><div><p class="eyebrow">SHORTLIST</p><h2>Direkomendasikan untuk Collection Baru</h2></div></div>
     <div class="rnd-design-grid">
         {% for design in recommended_designs %}
         <a class="rnd-design-card" href="{% url 'rnd:design_detail' design.id %}">
             <div class="rnd-design-image"><img src="{% url 'rnd:design_file' design.id %}?size=card&amp;v={{ design.created_at|date:'U' }}" alt="{{ design.original_name }}" loading="lazy" decoding="async"></div>
-            <div class="rnd-design-copy"><strong>{{ design.original_name }}</strong><small>Direkomendasikan {{ design.recommended_at|date:"d M Y · H:i" }}</small></div>
+            <div class="rnd-design-copy"><strong>{{ design.original_name }}</strong><small>{% if design.category %}{{ design.get_category_display }} · {% endif %}Direkomendasikan {{ design.recommended_at|date:"d M Y · H:i" }}</small></div>
         </a>
-        {% empty %}<p class="empty-state rnd-design-empty">Belum ada Design yang direkomendasikan.</p>{% endfor %}
+        {% empty %}<p class="empty-state rnd-design-empty">{% if selected_category %}Belum ada desain yang direkomendasikan di kategori ini.{% else %}Belum ada Design yang direkomendasikan.{% endif %}</p>{% endfor %}
     </div>
     {% endif %}
 </section>

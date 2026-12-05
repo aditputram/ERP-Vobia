@@ -192,12 +192,17 @@ def designing(request):
                 action="rnd_design_uploaded",
                 entity_type="rnd.design_asset",
                 entity_id=design.id,
-                after_values={"original_name": design.original_name},
+                after_values={"original_name": design.original_name, "category": design.category},
             )
             messages.success(request, "Foto Design berhasil di-upload.")
             return redirect("rnd:designing")
 
     designs = DesignAsset.objects.all()
+    category = request.GET.get("category", "")
+    if category in DesignAsset.Category.values:
+        designs = designs.filter(category=category)
+    else:
+        category = ""
     return render(
         request,
         "rnd/designing.html",
@@ -205,6 +210,8 @@ def designing(request):
             "form": form,
             "can_upload": can_upload,
             "active_tab": active_tab,
+            "category_choices": DesignAsset.Category.choices,
+            "selected_category": category,
             "designs": designs,
             "recommended_designs": designs.filter(recommended_at__isnull=False).order_by("-recommended_at"),
         },

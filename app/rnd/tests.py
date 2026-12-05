@@ -359,7 +359,7 @@ class RndWorkflowTests(TestCase):
     def test_design_library_requires_valid_category_and_filters_both_tabs(self):
         self.client.force_login(self.rnd_editor)
         library = reverse("rnd:designing")
-        for category in ("", "invalid"):
+        for category in ("", "invalid", "uncategorized"):
             with self.subTest(category=category):
                 response = self.client.post(library, {"category": category, "image": self._image()})
                 self.assertIn("category", response.context["form"].errors)
@@ -396,6 +396,17 @@ class RndWorkflowTests(TestCase):
         self.assertContains(recommended, outer.original_name)
         self.assertNotContains(recommended, outer_draft.original_name)
 
+        uncategorized = self.client.get(library, {"category": "uncategorized"})
+        self.assertQuerySetEqual(uncategorized.context["designs"], [legacy])
+        self.assertContains(
+            uncategorized, '<option value="uncategorized" selected>Belum Ada Kategori</option>', html=True,
+        )
+        self.assertContains(uncategorized, '?tab=recommendation&amp;category=uncategorized')
+        recommended_without_category = self.client.get(
+            library, {"tab": "recommendation", "category": "uncategorized"},
+        )
+        self.assertQuerySetEqual(recommended_without_category.context["designs"], [])
+
     def test_editor_can_set_and_correct_design_category_from_gallery(self):
         legacy = DesignAsset.objects.create(
             image=self._image(), original_name="legacy.png", recommended_at=timezone.now(),
@@ -414,6 +425,11 @@ class RndWorkflowTests(TestCase):
         self.assertContains(self.client.get(library, {"tab": "recommendation"}), change_url)
         self.assertEqual(self.client.get(change_url).status_code, 405)
         self.assertEqual(self.client.post(change_url, {"category": "invalid"}).status_code, 400)
+        self.assertEqual(self.client.post(change_url, {"category": "uncategorized"}).status_code, 400)
+        pending_filter = {"tab": "recommendation", "category": "uncategorized"}
+        pending = self.client.get(library, pending_filter)
+        self.assertQuerySetEqual(pending.context["designs"], [legacy])
+        self.assertContains(pending, change_url)
         response = self.client.post(
             change_url, {"category": "headwear"}, HTTP_X_REQUESTED_WITH="XMLHttpRequest",
         )
@@ -421,6 +437,10 @@ class RndWorkflowTests(TestCase):
         self.assertEqual(response.json(), {"category": "headwear", "label": "Headwear"})
         legacy.refresh_from_db()
         self.assertEqual(legacy.category, DesignAsset.Category.HEADWEAR)
+        self.assertContains(
+            self.client.get(library, pending_filter),
+            "Tidak ada desain tanpa kategori di tab ini.",
+        )
         filtered = self.client.get(library, {"category": "headwear"})
         self.assertContains(filtered, legacy.original_name)
         self.assertContains(filtered, '<summary class="rnd-design-category-label">Headwear</summary>', html=True)

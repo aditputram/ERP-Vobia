@@ -38,6 +38,7 @@
             <label>Product Category
                 <select name="category">
                     <option value="">Semua kategori</option>
+                    <option value="uncategorized"{% if selected_category == 'uncategorized' %} selected{% endif %}>Belum Ada Kategori</option>
                     {% for value, label in category_choices %}
                     <option value="{{ value }}"{% if selected_category == value %} selected{% endif %}>{{ label }}</option>
                     {% endfor %}
@@ -80,7 +81,7 @@
             {% endif %}
         </article>
         {% empty %}
-        <p class="empty-state rnd-design-empty">{% if active_tab == 'recommendation' %}{% if selected_category %}Belum ada desain yang direkomendasikan di kategori ini.{% else %}Belum ada Design yang direkomendasikan.{% endif %}{% elif selected_category %}Belum ada desain di kategori ini.{% else %}Belum ada foto Design.{% endif %}</p>
+        <p class="empty-state rnd-design-empty">{% if selected_category == 'uncategorized' %}Tidak ada desain tanpa kategori di tab ini.{% elif active_tab == 'recommendation' %}{% if selected_category %}Belum ada desain yang direkomendasikan di kategori ini.{% else %}Belum ada Design yang direkomendasikan.{% endif %}{% elif selected_category %}Belum ada desain di kategori ini.{% else %}Belum ada foto Design.{% endif %}</p>
         {% endfor %}
     </div>
 </section>

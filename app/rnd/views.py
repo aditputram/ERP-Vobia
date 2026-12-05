@@ -199,7 +199,9 @@ def designing(request):
 
     designs = DesignAsset.objects.all()
     category = request.GET.get("category", "")
-    if category in DesignAsset.Category.values:
+    if category == "uncategorized":
+        designs = designs.filter(category="")
+    elif category in DesignAsset.Category.values:
         designs = designs.filter(category=category)
     else:
         category = ""

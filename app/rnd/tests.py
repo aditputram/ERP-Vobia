@@ -255,13 +255,22 @@ class RndWorkflowTests(TestCase):
         self.assertEqual(stored_image.format, "WEBP")
         self.assertLessEqual(max(stored_image.size), 2400)
         design.image.close()
+        older_design = DesignAsset.objects.create(
+            image=self._image("older-design.png"),
+            original_name="older-design.png",
+            uploaded_by=self.rnd_editor,
+        )
+        DesignAsset.objects.filter(pk=older_design.pk).update(created_at=timezone.now() - timedelta(days=8))
+
         page = self.client.get(reverse("rnd:designing"))
         self.assertContains(page, '?tab=design" aria-current="page"')
         self.assertContains(page, "Recommendation")
-        self.assertContains(page, "Arsip")
-        self.assertContains(page, "Desain Terbaru")
+        self.assertNotContains(page, "?tab=archive")
+        self.assertContains(page, "Semua Desain")
         self.assertNotContains(page, "Direkomendasikan untuk Collection Baru")
         self.assertContains(page, design.original_name)
+        self.assertContains(page, older_design.original_name)
+        self.assertQuerySetEqual(page.context["designs"], [design, older_design])
         detail = self.client.get(reverse("rnd:design_detail", args=[design.id]))
         self.assertContains(detail, "history.back()")
         self.assertContains(detail, "Uploader:")
@@ -309,7 +318,9 @@ class RndWorkflowTests(TestCase):
         page = self.client.get(f'{reverse("rnd:designing")}?tab=recommendation')
         self.assertContains(page, '?tab=recommendation" aria-current="page"')
         self.assertContains(page, "Direkomendasikan untuk Collection Baru")
-        self.assertContains(page, "Direkomendasikan")
+        self.assertContains(page, design.original_name)
+        self.assertNotContains(page, older_design.original_name)
+        self.assertContains(self.client.get(reverse("rnd:designing")), design.original_name)
 
         cancelled = self.client.post(
             reverse("rnd:design_unrecommend", args=[design.id]),
@@ -319,10 +330,9 @@ class RndWorkflowTests(TestCase):
         design.refresh_from_db()
         self.assertIsNone(design.recommended_at)
 
-        DesignAsset.objects.filter(pk=design.pk).update(created_at=timezone.now() - timedelta(days=8))
-        archive = self.client.get(f'{reverse("rnd:designing")}?tab=archive')
-        self.assertContains(archive, '?tab=archive" aria-current="page"')
-        self.assertContains(archive, "Design Lainnya")
+        old_archive_link = self.client.get(f'{reverse("rnd:designing")}?tab=archive')
+        self.assertContains(old_archive_link, '?tab=design" aria-current="page"')
+        self.assertContains(old_archive_link, older_design.original_name)
 
         file_response = self.client.get(reverse("rnd:design_file", args=[design.id]))
         self.assertEqual(file_response.status_code, 200)

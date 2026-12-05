@@ -176,9 +176,7 @@ def dashboard(request):
 def designing(request):
     request.session["active_module"] = "rnd"
     _purge_expired_designs()
-    active_tab = request.GET.get("tab", "design")
-    if active_tab not in {"design", "recommendation", "archive"}:
-        active_tab = "design"
+    active_tab = "recommendation" if request.GET.get("tab") == "recommendation" else "design"
     can_upload = _can_edit_rnd(request.user)
     form = DesignAssetForm(request.POST or None, request.FILES or None)
     if request.method == "POST":
@@ -199,8 +197,7 @@ def designing(request):
             messages.success(request, "Foto Design berhasil di-upload.")
             return redirect("rnd:designing")
 
-    cutoff = timezone.now() - timedelta(days=7)
-    base = DesignAsset.objects.select_related("uploaded_by", "recommended_by")
+    designs = DesignAsset.objects.all()
     return render(
         request,
         "rnd/designing.html",
@@ -208,9 +205,8 @@ def designing(request):
             "form": form,
             "can_upload": can_upload,
             "active_tab": active_tab,
-            "recent_designs": base.filter(created_at__gte=cutoff),
-            "recommended_designs": base.filter(recommended_at__isnull=False).order_by("-recommended_at"),
-            "other_designs": base.filter(created_at__lt=cutoff, recommended_at__isnull=True),
+            "designs": designs,
+            "recommended_designs": designs.filter(recommended_at__isnull=False).order_by("-recommended_at"),
         },
     )
 

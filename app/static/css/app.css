@@ -320,8 +320,10 @@ tbody tr:last-child td { border-bottom: 0; }
 .rnd-design-copy small { color: var(--muted); font-size: 9px; }
 .rnd-design-category { padding: 0 12px 10px; }
 .rnd-design-category select { width: 100%; min-height: 28px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: white; color: var(--ink); font-size: 10px; }
-.rnd-design-category-label { display: block; color: var(--muted); font-size: 10px; font-weight: 700; }
-.rnd-design-category form + .rnd-design-category-label:not(:empty) { margin-top: 4px; }
+.rnd-design-category-label { color: var(--muted); font-size: 10px; font-weight: 700; }
+.rnd-design-category summary { width: fit-content; color: var(--lime-dark); cursor: pointer; }
+.rnd-design-category summary:not([hidden]) + form { margin-top: 5px; }
+.rnd-design-category-status:not(:empty) { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; }
 .rnd-design-empty { grid-column: 1 / -1; margin: 0; }
 .rnd-design-upload-meta { margin: 7px 0 0; color: var(--muted); font-size: 10px; }
 .rnd-design-detail { position: relative; display: grid; place-items: center; min-height: 420px; background: #efeee9; }

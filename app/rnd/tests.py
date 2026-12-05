@@ -396,7 +396,7 @@ class RndWorkflowTests(TestCase):
         self.assertContains(recommended, outer.original_name)
         self.assertNotContains(recommended, outer_draft.original_name)
 
-    def test_editor_can_set_legacy_design_category_once_from_gallery(self):
+    def test_editor_can_set_and_correct_design_category_from_gallery(self):
         legacy = DesignAsset.objects.create(
             image=self._image(), original_name="legacy.png", recommended_at=timezone.now(),
         )
@@ -418,26 +418,37 @@ class RndWorkflowTests(TestCase):
             change_url, {"category": "headwear"}, HTTP_X_REQUESTED_WITH="XMLHttpRequest",
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"label": "Headwear"})
+        self.assertEqual(response.json(), {"category": "headwear", "label": "Headwear"})
         legacy.refresh_from_db()
         self.assertEqual(legacy.category, DesignAsset.Category.HEADWEAR)
-
-        stale = self.client.post(
-            change_url, {"category": "bag"}, HTTP_X_REQUESTED_WITH="XMLHttpRequest",
-        )
-        self.assertEqual(stale.json(), {"label": "Headwear"})
-        legacy.refresh_from_db()
-        self.assertEqual(legacy.category, DesignAsset.Category.HEADWEAR)
-        self.assertEqual(
-            AuditEvent.objects.filter(action="rnd_design_category_set", entity_id=str(legacy.id)).count(),
-            1,
-        )
         filtered = self.client.get(library, {"category": "headwear"})
         self.assertContains(filtered, legacy.original_name)
-        self.assertNotContains(filtered, change_url)
+        self.assertContains(filtered, '<summary class="rnd-design-category-label">Headwear</summary>', html=True)
+        self.assertContains(filtered, '<option value="headwear" selected>Headwear</option>', html=True)
+
+        corrected = self.client.post(
+            change_url, {"category": "bag"}, HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+        )
+        self.assertEqual(corrected.json(), {"category": "bag", "label": "Bag"})
+        legacy.refresh_from_db()
+        self.assertEqual(legacy.category, DesignAsset.Category.BAG)
+        retry = self.client.post(change_url, {"category": "bag"}, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+        self.assertEqual(retry.json(), corrected.json())
+        category_events = AuditEvent.objects.filter(action="rnd_design_category_set", entity_id=str(legacy.id))
+        self.assertEqual(category_events.count(), 2)
+        self.assertEqual(
+            category_events.get(after_values__category="bag").before_values,
+            {"category": "headwear"},
+        )
+        self.assertNotContains(self.client.get(library, {"category": "headwear"}), legacy.original_name)
+        self.assertContains(self.client.get(library, {"category": "bag"}), legacy.original_name)
+
+        self.client.force_login(viewer)
+        viewed = self.client.get(library, {"category": "bag"})
+        self.assertNotContains(viewed, change_url)
         self.assertContains(
-            filtered,
-            '<span class="rnd-design-category-label" role="status">Headwear</span>',
+            viewed,
+            '<span class="rnd-design-category-label">Bag</span>',
             html=True,
         )
 

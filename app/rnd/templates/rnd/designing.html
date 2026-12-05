@@ -46,7 +46,7 @@
             <button class="secondary-button" type="submit">Filter</button>
         </form>
     </div>
-    <div class="rnd-design-grid" data-design-category-list>
+    <div class="rnd-design-grid" data-design-category-list data-category-filter="{{ selected_category }}">
         {% for design in designs %}
         <article class="rnd-design-card">
             <a class="rnd-design-card-link" href="{% url 'rnd:design_detail' design.id %}">
@@ -58,19 +58,24 @@
             </a>
             {% if design.category or can_edit_designs %}
             <div class="rnd-design-category">
-                {% if not design.category %}
-                <form method="post" action="{% url 'rnd:design_set_category' design.id %}">
-                    {% csrf_token %}
-                    <select name="category" data-design-category aria-label="Pilih kategori untuk {{ design.original_name }}" required>
-                        <option value="">Pilih kategori</option>
-                        {% for value, label in category_choices %}
-                        <option value="{{ value }}">{{ label }}</option>
-                        {% endfor %}
-                    </select>
-                    <noscript><button class="secondary-button" type="submit">Simpan kategori</button></noscript>
-                </form>
+                {% if can_edit_designs %}
+                <details data-current-category="{{ design.category }}"{% if not design.category %} open{% endif %}>
+                    <summary class="rnd-design-category-label"{% if not design.category %} hidden{% endif %}>{{ design.get_category_display }}</summary>
+                    <form method="post" action="{% url 'rnd:design_set_category' design.id %}">
+                        {% csrf_token %}
+                        <select name="category" data-design-category aria-label="Pilih kategori untuk {{ design.original_name }}" required>
+                            <option value="" disabled{% if not design.category %} selected{% endif %}>Pilih kategori</option>
+                            {% for value, label in category_choices %}
+                            <option value="{{ value }}"{% if design.category == value %} selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                        <noscript><button class="secondary-button" type="submit">Simpan kategori</button></noscript>
+                    </form>
+                    <span class="rnd-design-category-status" role="status"></span>
+                </details>
+                {% else %}
+                <span class="rnd-design-category-label">{{ design.get_category_display }}</span>
                 {% endif %}
-                <span class="rnd-design-category-label" role="status">{{ design.get_category_display }}</span>
             </div>
             {% endif %}
         </article>
@@ -79,5 +84,5 @@
         {% endfor %}
     </div>
 </section>
-<script src="{% static 'js/rnd-materials.js' %}?v=20261205-01" defer></script>
+<script src="{% static 'js/rnd-materials.js' %}?v=20261205-02" defer></script>
 {% endblock %}

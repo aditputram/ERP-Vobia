@@ -224,13 +224,14 @@ def designing(request):
 @transaction.atomic
 def design_set_category(request, design_id):
     if not _can_edit_rnd(request.user):
-        return HttpResponseForbidden("Pengisian kategori memerlukan akses Edit R&D.")
+        return HttpResponseForbidden("Perubahan kategori memerlukan akses Edit R&D.")
     category = request.POST.get("category")
     if category not in DesignAsset.Category.values:
         return JsonResponse({"error": "Pilih kategori yang tersedia."}, status=400)
 
     design = get_object_or_404(DesignAsset.objects.select_for_update(), id=design_id)
-    if not design.category:
+    previous_category = design.category
+    if previous_category != category:
         design.category = category
         design.save(update_fields=("category", "updated_at"))
         record_audit(
@@ -238,11 +239,15 @@ def design_set_category(request, design_id):
             action="rnd_design_category_set",
             entity_type="rnd.design_asset",
             entity_id=design.id,
+            before_values={"category": previous_category},
             after_values={"category": design.category},
         )
 
     if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-        return JsonResponse({"label": design.get_category_display()})
+        return JsonResponse({
+            "category": design.category,
+            "label": design.get_category_display(),
+        })
     return redirect("rnd:designing")
 
 

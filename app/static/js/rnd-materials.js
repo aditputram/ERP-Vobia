@@ -12,10 +12,13 @@ document.addEventListener("DOMContentLoaded", () => {
     const select = event.target.closest("[data-design-category]");
     if (!select?.value) return;
     const form = select.form;
-    const label = form.parentElement.querySelector(".rnd-design-category-label");
+    const editor = form.closest("details");
+    const label = editor.querySelector("summary");
+    const status = editor.querySelector('[role="status"]');
+    const activeCategory = event.currentTarget.dataset.categoryFilter;
     const body = new FormData(form);
     select.disabled = true;
-    label.textContent = "Menyimpan…";
+    status.textContent = "Menyimpan…";
 
     try {
       const response = await fetch(form.action, {
@@ -25,11 +28,22 @@ document.addEventListener("DOMContentLoaded", () => {
       });
       if (!response.ok) throw new Error("Gagal menyimpan kategori");
       const saved = await response.json();
+      if (activeCategory && activeCategory !== saved.category) {
+        window.location.reload();
+        return;
+      }
+      editor.dataset.currentCategory = saved.category;
+      select.value = saved.category;
       label.textContent = saved.label;
-      form.remove();
+      label.hidden = false;
+      status.textContent = "";
+      editor.open = false;
+      label.focus({ preventScroll: true });
     } catch (error) {
-      label.textContent = "Kategori gagal disimpan. Coba lagi.";
-      select.value = "";
+      status.textContent = "Kategori gagal disimpan. Coba lagi.";
+      select.value = editor.dataset.currentCategory;
+      editor.open = true;
+    } finally {
       select.disabled = false;
     }
   });

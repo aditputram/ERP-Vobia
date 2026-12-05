@@ -2,7 +2,7 @@ from datetime import timedelta
 from io import BytesIO
 from mimetypes import guess_type
 from re import findall
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -127,6 +127,22 @@ def _delete_design_asset(design, *, actor, action):
     )
 
 
+def _set_design_category(design, category, *, actor):
+    if design.category == category:
+        return
+    previous_category = design.category
+    design.category = category
+    design.save(update_fields=("category", "updated_at"))
+    record_audit(
+        actor=actor,
+        action="rnd_design_category_set",
+        entity_type="rnd.design_asset",
+        entity_id=design.id,
+        before_values={"category": previous_category},
+        after_values={"category": design.category},
+    )
+
+
 def _purge_expired_designs():
     cutoff = timezone.now() - DESIGN_RETENTION
     for design in DesignAsset.objects.select_for_update().filter(created_at__lt=cutoff):
@@ -213,6 +229,7 @@ def designing(request):
         {
             "form": form,
             "can_edit_designs": can_edit_designs,
+            "can_bulk_categorize": can_edit_designs and category == "uncategorized",
             "active_tab": active_tab,
             "category_choices": DesignAsset.Category.choices,
             "selected_category": category,
@@ -232,18 +249,7 @@ def design_set_category(request, design_id):
         return JsonResponse({"error": "Pilih kategori yang tersedia."}, status=400)
 
     design = get_object_or_404(DesignAsset.objects.select_for_update(), id=design_id)
-    previous_category = design.category
-    if previous_category != category:
-        design.category = category
-        design.save(update_fields=("category", "updated_at"))
-        record_audit(
-            actor=request.user,
-            action="rnd_design_category_set",
-            entity_type="rnd.design_asset",
-            entity_id=design.id,
-            before_values={"category": previous_category},
-            after_values={"category": design.category},
-        )
+    _set_design_category(design, category, actor=request.user)
 
     if request.headers.get("X-Requested-With") == "XMLHttpRequest":
         return JsonResponse({
@@ -251,6 +257,46 @@ def design_set_category(request, design_id):
             "label": design.get_category_display(),
         })
     return redirect("rnd:designing")
+
+
+@login_required
+@require_POST
+@transaction.atomic
+def design_bulk_set_category(request):
+    if not _can_edit_rnd(request.user):
+        return HttpResponseForbidden("Perubahan kategori memerlukan akses Edit R&D.")
+
+    tab = "recommendation" if request.POST.get("tab") == "recommendation" else "design"
+    gallery_url = f'{reverse("rnd:designing")}?tab={tab}&category=uncategorized'
+    category = request.POST.get("category")
+    if category not in DesignAsset.Category.values:
+        messages.warning(request, "Pilih kategori yang tersedia.")
+        return redirect(gallery_url)
+
+    try:
+        design_ids = {UUID(value) for value in request.POST.getlist("design_ids")}
+    except ValueError:
+        messages.warning(request, "Pilihan desain tidak valid.")
+        return redirect(gallery_url)
+    if not design_ids:
+        messages.warning(request, "Centang desain yang ingin diberi kategori.")
+        return redirect(gallery_url)
+
+    eligible = DesignAsset.objects.select_for_update().filter(
+        pk__in=design_ids, category="", created_at__gte=timezone.now() - DESIGN_RETENTION,
+    )
+    if tab == "recommendation":
+        eligible = eligible.filter(recommended_at__isnull=False)
+    designs = list(eligible.order_by("pk"))
+    for design in designs:
+        _set_design_category(design, category, actor=request.user)
+
+    if designs:
+        messages.success(request, f"Kategori {DesignAsset.Category(category).label} disimpan untuk {len(designs)} desain.")
+    skipped = len(design_ids) - len(designs)
+    if skipped:
+        messages.warning(request, f"{skipped} desain dilewati karena sudah berkategori atau tidak tersedia di tab ini.")
+    return redirect(gallery_url)
 
 
 @login_required

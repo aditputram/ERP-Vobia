@@ -165,6 +165,7 @@ MODULE_TABS = {
                 "rnd:design_detail",
                 "rnd:design_file",
                 "rnd:design_set_category",
+                "rnd:design_bulk_set_category",
                 "rnd:design_recommend",
                 "rnd:design_unrecommend",
                 "rnd:design_delete",

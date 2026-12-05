@@ -8,7 +8,20 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  document.querySelector("[data-design-category-list]")?.addEventListener("change", async (event) => {
+  const designGrid = document.querySelector("[data-design-category-list]");
+  const bulkDesignForm = document.getElementById("bulk-design-category");
+  if (bulkDesignForm) {
+    const countLabel = bulkDesignForm.querySelector("[data-design-bulk-count]");
+    const submit = bulkDesignForm.querySelector('button[type="submit"]');
+    const updateBulkSelection = () => {
+      const count = designGrid.querySelectorAll('input[name="design_ids"]:checked').length;
+      countLabel.textContent = `${count} dipilih`;
+      submit.disabled = count === 0;
+    };
+    designGrid.addEventListener("change", updateBulkSelection);
+    updateBulkSelection();
+  }
+  designGrid?.addEventListener("change", async (event) => {
     const select = event.target.closest("[data-design-category]");
     if (!select?.value) return;
     const form = select.form;

@@ -472,6 +472,66 @@ class RndWorkflowTests(TestCase):
             html=True,
         )
 
+    def test_bulk_category_changes_only_selected_uncategorized_designs(self):
+        first, second, unselected, categorized = [
+            DesignAsset.objects.create(original_name=name, recommended_at=timezone.now())
+            for name in ("first.png", "second.png", "unselected.png", "categorized.png")
+        ]
+        outside_tab = DesignAsset.objects.create(original_name="outside-tab.png")
+        categorized.category = DesignAsset.Category.OUTER
+        categorized.save(update_fields=["category"])
+        library = reverse("rnd:designing")
+        filtered_url = f"{library}?tab=recommendation&category=uncategorized"
+        bulk_url = reverse("rnd:design_bulk_set_category")
+        payload = {
+            "tab": "recommendation",
+            "category": "shirt",
+            "design_ids": [first.id, second.id, first.id, categorized.id, outside_tab.id],
+        }
+
+        viewer = get_user_model().objects.create_user(username="rnd.bulk.viewer", module_access={"rnd": "view"})
+        self.client.force_login(viewer)
+        self.assertNotContains(self.client.get(filtered_url), bulk_url)
+        self.assertEqual(self.client.post(bulk_url, payload).status_code, 403)
+
+        self.rnd_editor.tab_access = {"rnd": ["designing"]}
+        self.rnd_editor.save(update_fields=["tab_access"])
+        self.client.force_login(self.rnd_editor)
+        self.assertNotContains(self.client.get(library), bulk_url)
+        filtered = self.client.get(filtered_url)
+        self.assertContains(filtered, bulk_url, count=1)
+        self.assertContains(filtered, 'form="bulk-design-category"', count=3)
+        for invalid_fields in (
+            {"category": "uncategorized"},
+            {"design_ids": []},
+            {"design_ids": [first.id, "invalid"]},
+        ):
+            result = self.client.post(bulk_url, {**payload, **invalid_fields})
+            self.assertEqual(result.url, filtered_url)
+        first.refresh_from_db()
+        self.assertEqual(first.category, "")
+        self.assertEqual(self.client.get(bulk_url).status_code, 405)
+
+        result = self.client.post(bulk_url, payload, follow=True)
+        self.assertRedirects(result, filtered_url)
+        self.assertContains(result, "Kategori Shirt disimpan untuk 2 desain.")
+        self.assertContains(result, "2 desain dilewati")
+        self.assertQuerySetEqual(result.context["designs"], [unselected])
+        expected_categories = {
+            first.id: "shirt",
+            second.id: "shirt",
+            categorized.id: "outer",
+            unselected.id: "",
+            outside_tab.id: "",
+        }
+        self.assertEqual(dict(DesignAsset.objects.values_list("id", "category")), expected_categories)
+        self.client.post(bulk_url, payload)
+        self.assertSetEqual(
+            set(AuditEvent.objects.filter(action="rnd_design_category_set").values_list("entity_id", flat=True)),
+            {str(first.id), str(second.id)},
+        )
+        self.assertEqual(AuditEvent.objects.filter(action="rnd_design_category_set").count(), 2)
+
     def test_rnd_notifications_exclude_actor_and_support_read_actions(self):
         design = DesignAsset.objects.create(
             image=self._image(),

@@ -47,9 +47,28 @@
             <button class="secondary-button" type="submit">Filter</button>
         </form>
     </div>
+    {% if can_bulk_categorize and designs %}
+    <form id="bulk-design-category" class="report-filter rnd-design-bulk" method="post" action="{% url 'rnd:design_bulk_set_category' %}">
+        {% csrf_token %}
+        <input type="hidden" name="tab" value="{{ active_tab }}">
+        <label>Kategori untuk desain terpilih
+            <select name="category" required>
+                <option value="" disabled selected>Pilih kategori</option>
+                {% for value, label in category_choices %}
+                <option value="{{ value }}">{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <button class="primary-button compact" type="submit" data-loading-label="Menyimpan kategori…">Simpan Kategori</button>
+        <span role="status" data-design-bulk-count></span>
+    </form>
+    {% endif %}
     <div class="rnd-design-grid" data-design-category-list data-category-filter="{{ selected_category }}">
         {% for design in designs %}
         <article class="rnd-design-card">
+            {% if can_bulk_categorize %}
+            <label class="rnd-design-card-select"><input type="checkbox" name="design_ids" value="{{ design.id }}" form="bulk-design-category" aria-label="Pilih {{ design.original_name }}"></label>
+            {% endif %}
             <a class="rnd-design-card-link" href="{% url 'rnd:design_detail' design.id %}">
                 <div class="rnd-design-image"><img src="{% url 'rnd:design_file' design.id %}?size=card&amp;v={{ design.created_at|date:'U' }}" alt="{{ design.original_name }}" loading="lazy" decoding="async"></div>
                 <div class="rnd-design-copy">
@@ -85,5 +104,5 @@
         {% endfor %}
     </div>
 </section>
-<script src="{% static 'js/rnd-materials.js' %}?v=20261205-02" defer></script>
+<script src="{% static 'js/rnd-materials.js' %}?v=20261205-03" defer></script>
 {% endblock %}

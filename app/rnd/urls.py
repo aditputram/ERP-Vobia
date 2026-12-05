@@ -18,6 +18,7 @@ urlpatterns = [
         name="notifications_mark_all_read",
     ),
     path("designing/", views.designing, name="designing"),
+    path("designing/bulk-category/", views.design_bulk_set_category, name="design_bulk_set_category"),
     path("development/", views.development_list, name="development_list"),
     path(
         "development/<uuid:collection_id>/",

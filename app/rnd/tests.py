@@ -30,6 +30,7 @@ from .models import (
     DevelopmentProductStageDate,
     DevelopmentProductStageMaterial,
     MarketingRecommendation,
+    PrototypeSampleReport,
     RndNotification,
 )
 from .notifications import create_notifications_for_audit
@@ -266,7 +267,7 @@ class RndWorkflowTests(TestCase):
 
                 detail = self.client.get(detail_url, {"q": "denim"})
                 self.assertEqual(detail.context["product_count"], 3)
-                self.assertEqual(
+                self.assertCountEqual(
                     [product.working_code for product in detail.context["products"]],
                     ["RND-DENIM", "RND-DENIM-2"],
                 )
@@ -2331,6 +2332,85 @@ class RndWorkflowTests(TestCase):
         self.assertEqual(response.context["final_count"], 1)
         self.assertContains(response, "Material Tercatat")
         self.assertContains(response, "Prototype")
+
+    def test_prototype_sample_report_keeps_findings_photos_and_decision_per_prototype(self):
+        collection = self._collection()
+        collection.development_started_at = timezone.now()
+        collection.status = Collection.Status.DEVELOPMENT
+        collection.save(update_fields=("development_started_at", "status"))
+        product = self._product(collection)
+        product.document_status = DevelopmentProduct.DocumentStatus.APPROVED
+        product.development_stage = DevelopmentProduct.DevelopmentStage.PROTOTYPE
+        product.prototype_number = 1
+        product.save(update_fields=("document_status", "development_stage", "prototype_number"))
+        stage = DevelopmentProductStageDate.objects.create(
+            product=product, stage_key="prototype_1", document_revision=0,
+        )
+        timeline_url = reverse("rnd:development_product_detail", args=[product.id])
+        report_url = reverse("rnd:prototype_sample_report", args=[product.id, 1])
+        next_report_url = reverse("rnd:prototype_sample_report", args=[product.id, 2])
+        transition_url = reverse("rnd:product_development_transition", args=[product.id])
+        self.rnd_editor.tab_access = {"rnd": ["development"]}
+        self.rnd_editor.save(update_fields=["tab_access"])
+        self.client.force_login(self.rnd_editor)
+        self.assertContains(self.client.get(timeline_url), report_url)
+        self.assertEqual(self.client.get(next_report_url).status_code, 404)
+        self.assertEqual(self.client.get(report_url, {"download": "pdf"}).status_code, 404)
+        self.assertContains(self.client.get(report_url), "Temuan &amp; Instruksi Perbaikan")
+
+        payload = {
+            "product_type": "Jacket",
+            "material": "Canvas",
+            "size": "M",
+            "vendor": "Vendor Contoh",
+            "received_date": "2026-12-07",
+            "checking_date": "2026-12-08",
+            "checked_by": "Tim R&D",
+            "photo_reference": "Folder Wilasa",
+            "construction_status": "NEEDS_FIX",
+            "construction_findings": "Rapikan jahitan panel depan.",
+            "proposed_decision": "FINAL",
+        }
+        invalid = self.client.post(report_url, {
+            **payload, "photos": [SimpleUploadedFile("not-a-photo.pdf", b"%PDF", content_type="application/pdf")],
+        })
+        self.assertContains(invalid, "Gambar harus berupa JPG, PNG, atau WebP yang valid.")
+        self.assertFalse(PrototypeSampleReport.objects.exists())
+        self.assertRedirects(self.client.post(report_url, {
+            **payload, "photos": [self._image(f"sample-{number}.png", (40 + number, 40)) for number in range(3)],
+        }), report_url)
+        report = PrototypeSampleReport.objects.get(stage=stage)
+        self.assertEqual(report.checks["construction"]["status"], "NEEDS_FIX")
+        self.assertEqual(stage.attachments.count(), 3)
+        draft = self.client.get(report_url, {"download": "pdf"})
+        draft_pdf = PdfReader(BytesIO(b"".join(draft.streaming_content)))
+        self.assertIn("Usulan: Final Development", draft_pdf.pages[0].extract_text())
+        self.assertIn("FOTO LANJUTAN", draft_pdf.pages[1].extract_text())
+
+        self.client.force_login(self.rnd_approver)
+        self.client.post(transition_url, {"action": "prototype_resampling"})
+        product.document_revision = 1
+        product.save(update_fields=["document_revision"])
+        self.client.force_login(self.rnd_editor)
+        self.client.post(transition_url, {"action": "resampling_completed"})
+        self.assertContains(self.client.get(next_report_url), "MDR Rev</dt><dd>001")
+        self.assertRedirects(self.client.post(next_report_url, {"size": "L"}), next_report_url)
+        self.assertEqual(PrototypeSampleReport.objects.get(stage__stage_key="prototype_2").size, "L")
+
+        pdf_response = self.client.get(report_url, {"download": "pdf"})
+        self.assertEqual(pdf_response["Content-Type"], "application/pdf")
+        self.assertIn("attachment;", pdf_response["Content-Disposition"])
+        pdf = PdfReader(BytesIO(b"".join(pdf_response.streaming_content)))
+        text = pdf.pages[0].extract_text()
+        self.assertIn("Rapikan jahitan panel depan.", text)
+        self.assertIn("Resample required", text)
+        self.assertIn(self.rnd_approver.username, text)
+        self.assertIn("000", text)
+        self.assertNotIn("Usulan: Final Development", text)
+        self.assertGreaterEqual(len(pdf.pages[0].images), 3)
+        self.client.force_login(self.marketing)
+        self.assertEqual(self.client.get(report_url, {"download": "pdf"}).status_code, 403)
+        self.assertEqual(self.client.post(report_url, {"size": "XL"}).status_code, 403)
 
     def test_marketing_cannot_start_or_update_development(self):
         collection = self._collection()

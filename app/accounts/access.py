@@ -207,6 +207,7 @@ MODULE_TABS = {
                 "rnd:development_list",
                 "rnd:development_detail",
                 "rnd:development_product_detail",
+                "rnd:prototype_sample_report",
                 "rnd:development_stage_attachment_file",
                 "rnd:development_stage_attachment_delete",
                 "rnd:product_development_transition",

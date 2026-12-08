@@ -17,6 +17,7 @@ from .models import (
     DevelopmentProductMaterial,
     DevelopmentProductStageMaterial,
     MarketingRecommendation,
+    PrototypeSampleReport,
 )
 
 
@@ -173,6 +174,26 @@ class DevelopmentProductForm(forms.ModelForm):
             raise forms.ValidationError(str(exc)) from exc
 
 
+def _clean_development_image(uploaded):
+    if uploaded.size > 10 * 1024 * 1024:
+        raise forms.ValidationError("Gambar maksimal 10 MB.")
+    signatures = {
+        "image/jpeg": (b"\xff\xd8\xff",),
+        "image/png": (b"\x89PNG\r\n\x1a\n",),
+        "image/webp": (b"RIFF",),
+    }.get(uploaded.content_type, ())
+    header = uploaded.read(12)
+    uploaded.seek(0)
+    if not signatures or not any(header.startswith(signature) for signature in signatures):
+        raise forms.ValidationError("Gambar harus berupa JPG, PNG, atau WebP yang valid.")
+    if uploaded.content_type == "image/webp" and header[8:12] != b"WEBP":
+        raise forms.ValidationError("File WebP tidak valid.")
+    try:
+        return optimized_upload(uploaded)
+    except ImageProcessingError as exc:
+        raise forms.ValidationError(str(exc)) from exc
+
+
 class DevelopmentStageDateForm(forms.Form):
     target_date = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}))
     actual_date = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}))
@@ -184,25 +205,84 @@ class DevelopmentStageDateForm(forms.Form):
 
     def clean_image(self):
         uploaded = self.cleaned_data.get("image")
-        if not uploaded:
-            return None
-        if uploaded.size > 10 * 1024 * 1024:
-            raise forms.ValidationError("Gambar maksimal 10 MB.")
-        signatures = {
-            "image/jpeg": (b"\xff\xd8\xff",),
-            "image/png": (b"\x89PNG\r\n\x1a\n",),
-            "image/webp": (b"RIFF",),
-        }.get(uploaded.content_type, ())
-        header = uploaded.read(12)
-        uploaded.seek(0)
-        if not signatures or not any(header.startswith(signature) for signature in signatures):
-            raise forms.ValidationError("Gambar harus berupa JPG, PNG, atau WebP yang valid.")
-        if uploaded.content_type == "image/webp" and header[8:12] != b"WEBP":
-            raise forms.ValidationError("File WebP tidak valid.")
-        try:
-            return optimized_upload(uploaded)
-        except ImageProcessingError as exc:
-            raise forms.ValidationError(str(exc)) from exc
+        return _clean_development_image(uploaded) if uploaded else None
+
+
+class PrototypePhotoInput(forms.FileInput):
+    allow_multiple_selected = True
+
+
+class PrototypeSampleReportForm(forms.ModelForm):
+    photos = forms.Field(
+        label="Attach Foto",
+        required=False,
+        widget=PrototypePhotoInput(attrs={"accept": ".jpg,.jpeg,.png,.webp"}),
+        help_text="JPG, PNG, atau WebP. Maksimal 8 foto sekali simpan dan 10 MB per foto.",
+    )
+
+    class Meta:
+        model = PrototypeSampleReport
+        fields = (
+            "product_type", "material", "size", "vendor", "received_date",
+            "checking_date", "checked_by", "photo_reference", "proposed_decision",
+        )
+        labels = {
+            "product_type": "Product Type",
+            "material": "Material",
+            "size": "Size",
+            "vendor": "Vendor",
+            "received_date": "Received Date",
+            "checking_date": "Checking Date",
+            "checked_by": "Checked By",
+            "photo_reference": "Referensi foto / folder",
+            "proposed_decision": "Usulan keputusan",
+        }
+        widgets = {
+            "received_date": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
+            "checking_date": forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.aspect_rows = []
+        for key, label, description in PrototypeSampleReport.ASPECTS:
+            check = self.instance.checks.get(key, {})
+            status_name = f"{key}_status"
+            findings_name = f"{key}_findings"
+            self.fields[status_name] = forms.ChoiceField(
+                label=f"Status {label}",
+                choices=[("", "Pilih status"), *PrototypeSampleReport.CheckStatus.choices],
+                required=False,
+                initial=check.get("status", ""),
+                widget=forms.Select(attrs={"aria-label": f"Status {label}"}),
+            )
+            self.fields[findings_name] = forms.CharField(
+                label=f"Temuan {label}",
+                required=False,
+                max_length=1800,
+                initial=check.get("findings", ""),
+                widget=forms.Textarea(attrs={"rows": 3, "aria-label": f"Temuan {label}"}),
+            )
+            self.aspect_rows.append((label, description, self[status_name], self[findings_name]))
+
+    def clean_photos(self):
+        uploads = self.cleaned_data["photos"] or []
+        if len(uploads) > 8:
+            raise forms.ValidationError("Maksimal 8 foto sekali simpan.")
+        return [
+            (photo.name, _clean_development_image(photo))
+            for photo in uploads
+        ]
+
+    def save(self, commit=True):
+        self.instance.checks = {
+            key: {
+                "status": self.cleaned_data[f"{key}_status"],
+                "findings": self.cleaned_data[f"{key}_findings"],
+            }
+            for key, _label, _description in PrototypeSampleReport.ASPECTS
+        }
+        return super().save(commit=commit)
 
 
 class DevelopmentStageMaterialForm(forms.ModelForm):

@@ -397,6 +397,40 @@ class DevelopmentProductStageDate(UUIDTimestampedModel):
         return f"{self.product} · {self.stage_key}"
 
 
+class PrototypeSampleReport(UUIDTimestampedModel):
+    class CheckStatus(models.TextChoices):
+        OK = "OK", "OK"
+        NEEDS_FIX = "NEEDS_FIX", "Perlu Perbaikan"
+        NOT_APPLICABLE = "NA", "N/A"
+
+    class Decision(models.TextChoices):
+        FINAL = "FINAL", "Final Development"
+        RESAMPLE = "RESAMPLE", "Resample required"
+
+    ASPECTS = (
+        ("construction", "Konstruksi", "Panel, jahitan, finishing"),
+        ("fit", "Fit & spec", "Ukuran, proporsi, kenyamanan"),
+        ("artwork", "Artwork", "Posisi, ukuran, hasil"),
+        ("material", "Material & trims", "Bahan, warna, aksesori"),
+    )
+
+    stage = models.OneToOneField(
+        DevelopmentProductStageDate,
+        on_delete=models.CASCADE,
+        related_name="sample_report",
+    )
+    product_type = models.CharField(max_length=120, blank=True)
+    material = models.CharField(max_length=180, blank=True)
+    size = models.CharField(max_length=80, blank=True)
+    vendor = models.CharField(max_length=180, blank=True)
+    received_date = models.DateField(null=True, blank=True)
+    checking_date = models.DateField(null=True, blank=True)
+    checked_by = models.CharField(max_length=150, blank=True)
+    photo_reference = models.CharField(max_length=250, blank=True)
+    checks = models.JSONField(default=dict, blank=True)
+    proposed_decision = models.CharField(max_length=8, choices=Decision.choices, blank=True)
+
+
 class DevelopmentProductStageAttachment(UUIDTimestampedModel):
     stage = models.ForeignKey(
         DevelopmentProductStageDate,

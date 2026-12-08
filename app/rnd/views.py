@@ -18,6 +18,7 @@ from django.views.decorators.http import require_POST
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 
 from accounts.access import can_access_tab
+from audit.models import AuditEvent
 from audit.services import record_audit
 from config.image_files import card_image
 
@@ -31,6 +32,7 @@ from .forms import (
     DevelopmentStageMaterialForm,
     MarketingRecommendationForm,
     OfficialDecisionForm,
+    PrototypeSampleReportForm,
 )
 from .documents import build_combined_document
 from .models import (
@@ -42,8 +44,10 @@ from .models import (
     DevelopmentProductStageAttachment,
     DevelopmentProductStageDate,
     MarketingRecommendation,
+    PrototypeSampleReport,
     RndNotification,
 )
+from .prototype_reports import build_prototype_sample_pdf
 from .services import (
     approve_collection_commercially,
     approve_product_document,
@@ -763,6 +767,7 @@ def _development_timeline(product):
                         else ""
                     ),
                     "is_current_prototype": is_active,
+                    "report_number": number,
                 }
             )
             if number < product.prototype_number:
@@ -949,6 +954,122 @@ def development_product_detail(request, product_id):
             ),
         },
     )
+
+
+@login_required
+def prototype_sample_report(request, product_id, prototype_number):
+    products = DevelopmentProduct.objects.select_related("collection").filter(
+        collection__development_started_at__isnull=False,
+        prototype_number__gte=prototype_number,
+    )
+    if prototype_number < 1:
+        raise Http404
+    product = get_object_or_404(products, pk=product_id)
+    stage_key = f"prototype_{prototype_number}"
+    stage = product.stage_dates.filter(stage_key=stage_key).select_related("sample_report").first()
+    existing_report = getattr(stage, "sample_report", None)
+    has_report = existing_report is not None
+    report = existing_report or PrototypeSampleReport()
+    can_edit = _can_edit_rnd(request.user)
+    checker = request.user.get_full_name() or request.user.get_username()
+    form = PrototypeSampleReportForm(
+        request.POST if request.method == "POST" else None,
+        request.FILES if request.method == "POST" else None,
+        instance=report,
+        initial={"checked_by": checker} if not has_report and can_edit else None,
+    )
+    if request.method == "POST":
+        if not can_edit:
+            return HttpResponseForbidden("Sample Report memerlukan akses Edit R&D.")
+        if form.is_valid():
+            saved_files = []
+            try:
+                with transaction.atomic():
+                    product = get_object_or_404(products.select_for_update(), pk=product_id)
+                    stage, _ = DevelopmentProductStageDate.objects.get_or_create(
+                        product=product, stage_key=stage_key, defaults={"updated_by": request.user},
+                    )
+                    draft = form.save(commit=False)
+                    values = {field: getattr(draft, field) for field in form.Meta.fields}
+                    saved_report, _ = PrototypeSampleReport.objects.update_or_create(
+                        stage=stage, defaults={**values, "checks": draft.checks},
+                    )
+                    for original_name, image in form.cleaned_data["photos"]:
+                        attachment = DevelopmentProductStageAttachment(
+                            stage=stage, original_name=original_name[:255], uploaded_by=request.user,
+                        )
+                        attachment.image.save(image.name, image, save=False)
+                        saved_files.append((attachment.image.storage, attachment.image.name))
+                        attachment.save()
+                    record_audit(
+                        actor=request.user,
+                        action="rnd_prototype_sample_report_saved",
+                        entity_type="rnd.prototype_sample_report",
+                        entity_id=saved_report.id,
+                        after_values={
+                            "product_id": str(product.id),
+                            "prototype_number": prototype_number,
+                            "photos_added": len(saved_files),
+                        },
+                    )
+            except Exception:
+                for storage, name in saved_files:
+                    storage.delete(name)
+                raise
+            messages.success(request, "Prototype Sample Report berhasil disimpan.")
+            return redirect("rnd:prototype_sample_report", product.id, prototype_number)
+    elif not can_edit:
+        for field in form.fields.values():
+            field.disabled = True
+
+    events = AuditEvent.objects.filter(
+        entity_type="rnd.development_product",
+        entity_id=str(product.id),
+        after_values__prototype_number=prototype_number,
+    )
+    decision_event = events.filter(action__in=(
+        "rnd_product_development_prototype_final", "rnd_product_development_prototype_resampling",
+    )).select_related("actor").first()
+    approved_by = ""
+    official_decision = ""
+    if decision_event:
+        official_decision = (
+            PrototypeSampleReport.Decision.FINAL.label
+            if decision_event.action == "rnd_product_development_prototype_final"
+            else PrototypeSampleReport.Decision.RESAMPLE.label
+        )
+        if decision_event.actor:
+            approved_by = decision_event.actor.get_full_name() or decision_event.actor.get_username()
+    revision = stage.document_revision if stage else None
+    if revision is None:
+        revision = events.filter(action__in=(
+            "rnd_product_development_sampling_completed", "rnd_product_development_resampling_completed",
+        )).values_list("after_values__document_revision", flat=True).first()
+    revision_label = str(revision).zfill(3) if revision is not None else ""
+    attachments = list(stage.attachments.all()) if stage else []
+    if request.method == "GET" and request.GET.get("download") == "pdf":
+        if not has_report:
+            raise Http404("Simpan Prototype Sample Report sebelum mengunduh PDF.")
+        content = build_prototype_sample_pdf(
+            product=product, report=report, prototype_number=prototype_number,
+            revision_label=revision_label, approved_by=approved_by,
+            official_decision=official_decision, attachments=attachments,
+        )
+        filename = f"prototype-sample-report-{slugify(product.name)[:70] or 'product'}-{prototype_number}.pdf"
+        response = FileResponse(content, as_attachment=True, filename=filename, content_type="application/pdf")
+        response["Cache-Control"] = "private, no-store"
+        return response
+    return render(request, "rnd/prototype_sample_report.html", {
+        "product": product,
+        "prototype_number": prototype_number,
+        "revision_label": revision_label,
+        "approved_by": approved_by,
+        "official_decision": official_decision,
+        "attachments": attachments,
+        "form": form,
+        "can_edit": can_edit,
+        "has_report": has_report,
+    })
 
 
 @login_required

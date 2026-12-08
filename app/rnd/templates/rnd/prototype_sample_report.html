@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Prototype Sample Report · {{ product.name }}{% endblock %}
+{% block content %}
+<header class="page-header">
+    <div>
+        <p class="eyebrow">R&amp;D · {{ product.collection.name }} · PROTOTYPE {{ prototype_number }}</p>
+        <h1>Prototype Sample Report</h1>
+        <p>{{ product.name }}</p>
+    </div>
+    <div class="header-actions">
+        <a class="secondary-button" href="{% url 'rnd:development_product_detail' product.id %}#development-timeline">Kembali ke Product Development</a>
+        {% if has_report %}<a class="primary-button" href="?download=pdf">Download PDF</a>{% endif %}
+    </div>
+</header>
+<section class="panel">
+    <form method="post" enctype="multipart/form-data" class="stack-form rnd-prototype-report">
+        {% csrf_token %}
+        {{ form.non_field_errors }}
+        <dl class="compact-definition-list rnd-prototype-report-meta">
+            <div><dt>Collection</dt><dd>{{ product.collection.name }}</dd></div>
+            <div><dt>Article</dt><dd>{{ product.name }}</dd></div>
+            <div><dt>Category</dt><dd>{{ product.category|default:"—" }}</dd></div>
+            <div><dt>Prototype</dt><dd>{{ prototype_number }}</dd></div>
+            <div><dt>MDR Rev</dt><dd>{{ revision_label|default:"—" }}</dd></div>
+            <div><dt>Approved By</dt><dd>{{ approved_by|default:"—" }}</dd></div>
+        </dl>
+        <div class="rnd-prototype-report-fields">
+            <p>{{ form.product_type.label_tag }}{{ form.product_type }}{{ form.product_type.errors }}</p>
+            <p>{{ form.material.label_tag }}{{ form.material }}{{ form.material.errors }}</p>
+            <p>{{ form.size.label_tag }}{{ form.size }}{{ form.size.errors }}</p>
+            <p>{{ form.vendor.label_tag }}{{ form.vendor }}{{ form.vendor.errors }}</p>
+            <p>{{ form.received_date.label_tag }}{{ form.received_date }}{{ form.received_date.errors }}</p>
+            <p>{{ form.checking_date.label_tag }}{{ form.checking_date }}{{ form.checking_date.errors }}</p>
+            <p>{{ form.checked_by.label_tag }}{{ form.checked_by }}{{ form.checked_by.errors }}</p>
+        </div>
+        <div class="table-wrap">
+            <table class="rnd-prototype-checks">
+                <thead><tr><th>Aspek</th><th>Status</th><th>Temuan &amp; Instruksi Perbaikan</th></tr></thead>
+                <tbody>
+                    {% for label, description, status, findings in form.aspect_rows %}
+                    <tr>
+                        <th scope="row"><strong>{{ label }}</strong><span class="table-subtext">{{ description }}</span></th>
+                        <td>{{ status }}{{ status.errors }}</td>
+                        <td>{{ findings }}{{ findings.errors }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="rnd-prototype-report-fields section-gap">
+            <div>
+                <h2>Foto</h2>
+                {% if can_edit %}<p>{{ form.photos.label_tag }}{{ form.photos }}{{ form.photos.errors }}<span class="muted">{{ form.photos.help_text }}</span></p>{% endif %}
+                {% if attachments %}
+                <div class="rnd-development-gallery">
+                    {% for photo in attachments %}
+                    <div class="rnd-development-gallery-item"><a href="{% url 'rnd:development_stage_attachment_file' photo.id %}" target="_blank" rel="noopener"><img src="{% url 'rnd:development_stage_attachment_file' photo.id %}" alt="{{ photo.original_name }}" loading="lazy"></a></div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+                <p>{{ form.photo_reference.label_tag }}{{ form.photo_reference }}{{ form.photo_reference.errors }}</p>
+            </div>
+            <div>
+                <h2>Keputusan &amp; Tindak Lanjut</h2>
+                <p>{{ form.proposed_decision.label_tag }}{{ form.proposed_decision }}{{ form.proposed_decision.errors }}</p>
+                {% if official_decision %}<p><strong>Keputusan resmi</strong>{{ official_decision }}</p>{% endif %}
+            </div>
+        </div>
+        {% if can_edit %}<div class="header-actions"><button class="primary-button" type="submit">Simpan Sample Report</button></div>{% endif %}
+    </form>
+</section>
+{% endblock %}

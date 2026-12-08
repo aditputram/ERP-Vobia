@@ -31,6 +31,11 @@ urlpatterns = [
         name="development_product_detail",
     ),
     path(
+        "development/products/<uuid:product_id>/prototype/<int:prototype_number>/report/",
+        views.prototype_sample_report,
+        name="prototype_sample_report",
+    ),
+    path(
         "development/attachments/<uuid:attachment_id>/file/",
         views.development_stage_attachment_file,
         name="development_stage_attachment_file",

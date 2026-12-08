@@ -67,6 +67,11 @@
                     </div>
                     {% endif %}
                 {% endif %}
+                {% if step.key == 'sampling' and step.state == 'active' and can_progress %}
+                <footer class="header-actions section-gap rnd-development-stage-footer">
+                    {% include 'rnd/_complete_sampling.html' with stay_on_product=True %}
+                </footer>
+                {% endif %}
             </article>
         </li>{% endfor %}
     </ol>

@@ -1,0 +1,6 @@
+<form method="post" action="{% url 'rnd:product_development_transition' product.id %}">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="sampling_completed">
+    {% if stay_on_product %}<input type="hidden" name="next" value="product">{% endif %}
+    <button class="primary-button" type="submit">Sampling Selesai · Buat Prototype</button>
+</form>

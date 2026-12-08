@@ -359,6 +359,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .rnd-development-timeline-cards > li.active .rnd-development-marker { box-shadow: 0 0 0 5px rgba(215,245,108,.28); }
 .rnd-development-stage-card { padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: #fafaf7; }
 .rnd-development-stage-card > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.rnd-development-stage-footer { justify-content: flex-end; }
 .rnd-development-stage-card > header small, .rnd-development-notes > small, .rnd-development-materials small { color: var(--muted); font-size: 8px; font-weight: 850; letter-spacing: .12em; }
 .rnd-development-stage-card h3 { margin: 4px 0 0; font-size: 17px; }
 .rnd-development-stage-actions { display: flex; align-items: flex-start; gap: 8px; }

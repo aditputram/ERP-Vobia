@@ -1945,17 +1945,27 @@ class RndWorkflowTests(TestCase):
             purchase_price=Decimal("125000"),
         )
 
-        for action, expected_stage in (
-            ("material_completed", DevelopmentProduct.DevelopmentStage.SAMPLING),
-            ("sampling_completed", DevelopmentProduct.DevelopmentStage.PROTOTYPE),
-        ):
-            response = self.client.post(
-                reverse("rnd:product_development_transition", args=[product.id]),
-                {"action": action},
-            )
-            self.assertRedirects(response, reverse("rnd:development_detail", args=[collection.id]))
-            product.refresh_from_db()
-            self.assertEqual(product.development_stage, expected_stage)
+        transition_url = reverse("rnd:product_development_transition", args=[product.id])
+        listing_url = reverse("rnd:development_detail", args=[collection.id])
+        timeline_url = reverse("rnd:development_product_detail", args=[product.id])
+        button_label = "Sampling Selesai · Buat Prototype"
+        material_completed = self.client.post(transition_url, {"action": "material_completed"})
+        self.assertRedirects(material_completed, listing_url)
+        product.refresh_from_db()
+        self.assertEqual(product.development_stage, DevelopmentProduct.DevelopmentStage.SAMPLING)
+        self.assertContains(self.client.get(listing_url), button_label)
+        sampling_timeline = self.client.get(timeline_url)
+        self.assertContains(sampling_timeline, button_label, count=1)
+        self.assertContains(sampling_timeline, '<input type="hidden" name="next" value="product">', html=True)
+
+        completed = self.client.post(
+            transition_url, {"action": "sampling_completed", "next": "product"}, follow=True,
+        )
+        self.assertRedirects(completed, timeline_url)
+        self.assertContains(completed, "Sample Report Prototype 1")
+        self.assertNotContains(completed, button_label)
+        product.refresh_from_db()
+        self.assertEqual(product.development_stage, DevelopmentProduct.DevelopmentStage.PROTOTYPE)
         self.assertEqual(product.prototype_number, 1)
         self.assertEqual(product.development_stage_label, "Prototype 1")
         self.assertEqual(

@@ -22,6 +22,7 @@ ACTION_COPY = {
     "rnd_collection_status_changed": ("Collection siap Development", "menyelesaikan approval collection"),
     "rnd_collection_development_started": ("Development dimulai", "memulai development collection"),
     "rnd_product_development_material_completed": ("Pembelian material selesai", "menyelesaikan pembelian material"),
+    "rnd_product_development_vendor_material_completed": ("Material dari vendor", "mencatat material dari vendor dan melanjutkan ke Sampling"),
     "rnd_product_development_sampling_completed": ("Sampling selesai", "menyelesaikan sampling"),
     "rnd_product_development_prototype_resampling": ("Prototype perlu resampling", "memulai resampling"),
     "rnd_product_development_resampling_completed": ("Resampling selesai", "menyelesaikan resampling"),

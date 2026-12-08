@@ -202,6 +202,7 @@ class DevelopmentProduct(UUIDTimestampedModel):
         validators=[MinValueValidator(0)],
     )
     final_sample_url = models.URLField(blank=True)
+    material_provided_by_vendor = models.BooleanField(default=False, db_default=False)
     status = models.CharField(max_length=30, choices=Status.choices, default=Status.CONCEPT)
     development_stage = models.CharField(
         max_length=30,

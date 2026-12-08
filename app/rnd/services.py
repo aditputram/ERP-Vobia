@@ -557,11 +557,13 @@ def transition_product_development(*, product, actor, action):
     elif not can_edit_module(actor, "rnd"):
         raise PermissionDenied("Update Development memerlukan akses Edit atau Approve R&D.")
 
+    material_transition = (
+        DevelopmentProduct.DevelopmentStage.MATERIAL_PURCHASE,
+        DevelopmentProduct.DevelopmentStage.SAMPLING,
+    )
     transitions = {
-        "material_completed": (
-            DevelopmentProduct.DevelopmentStage.MATERIAL_PURCHASE,
-            DevelopmentProduct.DevelopmentStage.SAMPLING,
-        ),
+        "material_completed": material_transition,
+        "vendor_material_completed": material_transition,
         "sampling_completed": (
             DevelopmentProduct.DevelopmentStage.SAMPLING,
             DevelopmentProduct.DevelopmentStage.PROTOTYPE,
@@ -585,20 +587,25 @@ def transition_product_development(*, product, actor, action):
     expected_stage, next_stage = transition
     if product.development_stage != expected_stage:
         raise ValidationError("Tahap Product sudah berubah. Muat ulang halaman sebelum melanjutkan.")
-    if action == "material_completed" and not product.stage_dates.filter(
-        stage_key="material_purchase",
-        purchased_materials__isnull=False,
-    ).exists():
-        raise ValidationError("Isi minimal satu material dan harga beli sebelum lanjut ke Sampling.")
+    if transition == material_transition:
+        has_purchases = product.stage_dates.filter(
+            stage_key="material_purchase",
+            purchased_materials__isnull=False,
+        ).exists()
+        if action == "material_completed" and not has_purchases:
+            raise ValidationError("Isi minimal satu material dan harga beli sebelum lanjut ke Sampling.")
+        if action == "vendor_material_completed" and has_purchases:
+            raise ValidationError("Pembelian material sudah tercatat. Gunakan Submit Pembelian Material untuk lanjut.")
 
     before_stage = product.development_stage
     if action in {"sampling_completed", "resampling_completed"}:
         product.prototype_number += 1
     product.development_stage = next_stage
     update_fields = ["development_stage", "prototype_number", "updated_at"]
-    if action == "material_completed":
+    if transition == material_transition:
         product.status = DevelopmentProduct.Status.SAMPLING
-        update_fields.append("status")
+        product.material_provided_by_vendor = action == "vendor_material_completed"
+        update_fields.extend(("status", "material_provided_by_vendor"))
     elif action == "prototype_resampling":
         product.status = DevelopmentProduct.Status.REVISION
         update_fields.append("status")

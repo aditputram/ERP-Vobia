@@ -1859,6 +1859,58 @@ class RndWorkflowTests(TestCase):
         self.assertContains(development, "Product Tambahan")
         self.assertContains(development, "Isi Pembelian Material")
 
+    def test_vendor_supplied_material_skips_purchase_and_moves_product_to_sampling(self):
+        collection = self._collection()
+        collection.development_started_at = timezone.now()
+        collection.status = Collection.Status.DEVELOPMENT
+        collection.save(update_fields=("development_started_at", "status"))
+        product = self._product(collection)
+        purchased_product = self._product(collection, "P-002")
+        collection.products.update(
+            document_status=DevelopmentProduct.DocumentStatus.APPROVED,
+            development_stage=DevelopmentProduct.DevelopmentStage.MATERIAL_PURCHASE,
+        )
+        stage = DevelopmentProductStageDate.objects.create(product=purchased_product, stage_key="material_purchase")
+        DevelopmentProductStageMaterial.objects.create(stage=stage, material="Katun", purchase_price=100000)
+        detail_url = reverse("rnd:development_product_detail", args=[product.id])
+        transition_url = reverse("rnd:product_development_transition", args=[product.id])
+        payload = {"action": "vendor_material_completed", "next": "product"}
+
+        self.client.force_login(self.marketing)
+        self.assertEqual(self.client.post(transition_url, payload).status_code, 403)
+        self.client.force_login(self.rnd_editor)
+        self.assertContains(self.client.get(detail_url), "Material disediakan vendor · Lanjut Sampling")
+        self.assertNotContains(
+            self.client.get(reverse("rnd:development_product_detail", args=[purchased_product.id])),
+            "Material disediakan vendor · Lanjut Sampling",
+        )
+        blocked = self.client.post(
+            reverse("rnd:product_development_transition", args=[purchased_product.id]), payload, follow=True,
+        )
+        self.assertContains(blocked, "Pembelian material sudah tercatat.")
+        purchased_product.refresh_from_db()
+        self.assertEqual(purchased_product.development_stage, DevelopmentProduct.DevelopmentStage.MATERIAL_PURCHASE)
+
+        completed = self.client.post(transition_url, payload, follow=True)
+        self.assertRedirects(completed, detail_url)
+        product.refresh_from_db()
+        self.assertTrue(product.material_provided_by_vendor)
+        self.assertEqual(product.development_stage, DevelopmentProduct.DevelopmentStage.SAMPLING)
+        self.assertEqual(product.status, DevelopmentProduct.Status.SAMPLING)
+        self.assertContains(completed, "Material disediakan vendor")
+        self.assertNotContains(completed, "+ Tambah Material")
+        self.client.post(detail_url, {
+            "action": "add_material", "stage_key": "material_purchase", "material": "Katun", "purchase_price": "10000",
+        })
+        self.assertFalse(DevelopmentProductStageMaterial.objects.filter(stage__product=product).exists())
+        self.client.post(transition_url, payload)
+        self.assertEqual(AuditEvent.objects.filter(
+            action="rnd_product_development_vendor_material_completed", entity_id=str(product.id),
+        ).count(), 1)
+        collection_page = self.client.get(reverse("rnd:development_detail", args=[collection.id]))
+        self.assertContains(collection_page, "Material disediakan vendor")
+        self.assertEqual(collection_page.context["material_count"], 2)
+
     def test_development_product_loops_through_numbered_prototypes(self):
         collection = self._collection()
         product = self._product(collection)
@@ -2277,7 +2329,7 @@ class RndWorkflowTests(TestCase):
         self.assertEqual(response.context["sampling_count"], 1)
         self.assertEqual(response.context["prototype_count"], 2)
         self.assertEqual(response.context["final_count"], 1)
-        self.assertContains(response, "Pembelian Material")
+        self.assertContains(response, "Material Tercatat")
         self.assertContains(response, "Prototype")
 
     def test_marketing_cannot_start_or_update_development(self):

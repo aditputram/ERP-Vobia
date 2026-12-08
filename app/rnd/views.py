@@ -642,7 +642,10 @@ def development_detail(request, collection_id):
             distinct=True,
         )
     )
-    material_count = sum(bool(product.purchased_material_count) for product in products)
+    material_count = sum(
+        bool(product.purchased_material_count or product.material_provided_by_vendor)
+        for product in products
+    )
     sampling_count = sum(
         product.development_stage == DevelopmentProduct.DevelopmentStage.SAMPLING
         for product in products
@@ -688,7 +691,7 @@ def _development_timeline(product):
     timeline = [
         {
             "key": "material_purchase",
-            "label": "Pembelian Material",
+            "label": "Material Development" if product.material_provided_by_vendor else "Pembelian Material",
             "state": (
                 "active"
                 if stage == DevelopmentProduct.DevelopmentStage.MATERIAL_PURCHASE
@@ -701,6 +704,8 @@ def _development_timeline(product):
                 if stage == DevelopmentProduct.DevelopmentStage.MATERIAL_PURCHASE
                 else "Menunggu Development dimulai"
                 if stage == DevelopmentProduct.DevelopmentStage.NOT_STARTED
+                else "Material disediakan vendor"
+                if product.material_provided_by_vendor
                 else "Selesai"
             ),
         },
@@ -816,27 +821,35 @@ def _development_timeline(product):
 @transaction.atomic
 def development_product_detail(request, product_id):
     request.session["active_module"] = "rnd"
-    product = get_object_or_404(
-        DevelopmentProduct.objects.select_related("collection").prefetch_related(
-            "stage_dates__attachments", "stage_dates__purchased_materials"
-        ).filter(
-            collection__development_started_at__isnull=False
-        ),
-        id=product_id,
+    products = DevelopmentProduct.objects.select_related("collection").prefetch_related(
+        "stage_dates__attachments", "stage_dates__purchased_materials"
+    ).filter(collection__development_started_at__isnull=False)
+    adding_material = request.method == "POST" and request.POST.get("action") == "add_material"
+    if adding_material:
+        products = products.select_for_update(of=("self",))
+    product = get_object_or_404(products, id=product_id)
+    can_progress = _can_edit_rnd(request.user)
+    can_use_vendor_material = (
+        can_progress
+        and product.collection.status == Collection.Status.DEVELOPMENT
+        and product.development_stage == DevelopmentProduct.DevelopmentStage.MATERIAL_PURCHASE
+        and product.document_status == DevelopmentProduct.DocumentStatus.APPROVED
     )
     timeline = _development_timeline(product)
     if request.method == "POST":
         if product.development_stage == DevelopmentProduct.DevelopmentStage.NOT_STARTED:
             return HttpResponseForbidden("Dokumen Product wajib Approved sebelum proses Development diisi.")
-        if not can_edit_module(request.user, "rnd"):
+        if not can_progress:
             return HttpResponseForbidden("Tanggal Development memerlukan akses Edit atau Approve R&D.")
         stage_key = request.POST.get("stage_key", "")
         if stage_key not in {step["key"] for step in timeline}:
             messages.error(request, "Tahap Development tidak valid.")
         else:
-            if request.POST.get("action") == "add_material":
+            if adding_material:
                 if stage_key != "material_purchase":
                     messages.error(request, "Material hanya dapat ditambahkan pada tahap Pembelian Material.")
+                elif product.material_provided_by_vendor:
+                    messages.error(request, "Material untuk produk ini sudah tercatat disediakan vendor.")
                 else:
                     form = DevelopmentStageMaterialForm(request.POST)
                     if form.is_valid():
@@ -924,9 +937,10 @@ def development_product_detail(request, product_id):
         {
             "product": product,
             "timeline": timeline,
-            "can_edit_details": can_edit_module(request.user, "rnd")
+            "can_edit_details": can_progress
             and product.development_stage != DevelopmentProduct.DevelopmentStage.NOT_STARTED,
-            "can_progress": can_edit_module(request.user, "rnd"),
+            "can_progress": can_progress,
+            "can_use_vendor_material": can_use_vendor_material,
             "can_decide": can_approve_module(request.user, "rnd"),
             "can_request_mdr_revision": (
                 request.user.is_superuser

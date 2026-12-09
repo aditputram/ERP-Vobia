@@ -217,3 +217,22 @@ class SocialSyncRun(models.Model):
 
     class Meta:
         ordering = ("-started_at",)
+
+
+class EmployeeDevelopmentProgram(models.Model):
+    title = models.CharField("Nama program", max_length=180)
+    description = models.TextField("Deskripsi", max_length=4000)
+    starts_on = models.DateField("Tanggal mulai", null=True, blank=True)
+
+    class Meta:
+        ordering = ("-id",)
+
+
+class EmployeeIdea(models.Model):
+    title = models.CharField("Judul ide", max_length=180)
+    description = models.TextField("Deskripsi", max_length=4000)
+    submitted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    submitted_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-submitted_at", "-id")

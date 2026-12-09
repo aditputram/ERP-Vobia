@@ -174,11 +174,13 @@ class UserManagementTests(TestCase):
                 "access_rnd": "none",
                 "access_marketing": "edit",
                 "access_finance": "none",
+                "access_vobia_space": "edit",
                 "access_master_data": "view",
                 "access_reconciliation": "none",
                 "access_guide": "view",
                 "tabs_sales": ["dashboard"],
                 "tabs_marketing": ["dashboard", "campaigns"],
+                "tabs_vobia_space": ["employee_creativity"],
                 "tabs_master_data": ["master_data"],
                 "tabs_guide": ["guide"],
             },
@@ -187,6 +189,8 @@ class UserManagementTests(TestCase):
         user = get_user_model().objects.get(username="marketing.team")
         self.assertEqual(user.module_access["marketing"], "edit")
         self.assertEqual(user.tab_access["marketing"], ["dashboard", "campaigns"])
+        self.assertEqual(user.module_access["vobia_space"], "edit")
+        self.assertEqual(user.tab_access["vobia_space"], ["employee_creativity"])
         self.assertTrue(user.check_password("Marketing-Aman-2026!"))
         self.assertTrue(AuditEvent.objects.filter(action="user_created", actor=self.admin).exists())
 
@@ -204,6 +208,7 @@ class UserManagementTests(TestCase):
                 "access_rnd": "none",
                 "access_marketing": "none",
                 "access_finance": "none",
+                "access_vobia_space": "none",
                 "access_master_data": "none",
                 "access_reconciliation": "none",
                 "access_guide": "none",
@@ -357,6 +362,7 @@ class UserManagementTests(TestCase):
                 "access_rnd": "none",
                 "access_marketing": "none",
                 "access_finance": "none",
+                "access_vobia_space": "none",
                 "access_master_data": "none",
                 "access_reconciliation": "none",
                 "access_guide": "none",

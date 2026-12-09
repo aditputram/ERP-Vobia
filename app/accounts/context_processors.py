@@ -12,6 +12,8 @@ def current_business_module(request):
         return "rnd"
     if namespace == "finance":
         return "finance"
+    if request.path.startswith("/vobia-space/"):
+        return "vobia_space"
     if request.path.startswith("/marketing/"):
         return "marketing"
     if namespace in {"merchandising", "purchasing", "production", "inventory"}:

@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ page_title }}{% endblock %}
+{% block content %}
+<header class="employee-space-cover">
+    <div>
+        <p class="eyebrow">Vobia Space</p>
+        <h1>{{ page_title }}</h1>
+    </div>
+    <img src="{% static 'img/modules/module-vobia-space.jpg' %}" alt="">
+</header>
+
+<div class="employee-space-layout{% if form and not editing %} has-form{% endif %}">
+{% if not editing %}
+<section class="panel employee-space-records">
+    <div class="panel-header">
+        <h2>{% if is_ideas %}{% if can_manage %}Daftar Ide{% else %}Ide Saya{% endif %}{% else %}Daftar Program{% endif %}</h2>
+    </div>
+    {% for item in records %}
+    <article class="employee-space-record">
+        <div class="panel-header">
+            <div>
+                <h3>{{ item.title }}</h3>
+                {% if is_ideas %}
+                <small>{% if can_manage %}{{ item.submitted_by.get_full_name|default:item.submitted_by.username }} · {% endif %}{{ item.submitted_at|date:"d M Y" }}</small>
+                {% elif item.starts_on %}
+                <small>Mulai {{ item.starts_on|date:"d M Y" }}</small>
+                {% endif %}
+            </div>
+            {% if can_manage and not is_ideas %}<a class="secondary-button" href="{% url 'dashboard:employee_program_edit' item.pk %}#entry-form">Edit</a>{% endif %}
+        </div>
+        <p>{{ item.description|linebreaksbr }}</p>
+    </article>
+    {% empty %}
+    <div class="empty-state">{{ empty_message }}</div>
+    {% endfor %}
+</section>
+{% endif %}
+{% if form %}
+<section class="panel employee-space-form" id="entry-form">
+    <div class="panel-header">
+        <h2>{{ form_title }}</h2>
+        {% if editing %}<a class="secondary-button" href="{% url 'dashboard:employee_development' %}">Batal</a>{% endif %}
+    </div>
+    <form method="post" action="#entry-form" class="stack-form">
+        {% csrf_token %}
+        {{ form.as_p }}
+        <div><button class="primary-button" type="submit">{% if is_ideas %}Kirim Ide{% else %}Simpan Program{% endif %}</button></div>
+    </form>
+</section>
+{% endif %}
+</div>
+{% endblock %}

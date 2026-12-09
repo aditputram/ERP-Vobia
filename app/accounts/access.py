@@ -7,6 +7,7 @@ MODULES = (
     ("rnd", "RnD"),
     ("marketing", "Marketing"),
     ("finance", "Finance"),
+    ("vobia_space", "Vobia Space"),
     ("master_data", "Master Data"),
     ("reconciliation", "Reconciliation"),
     ("guide", "Panduan & UAT"),
@@ -296,6 +297,15 @@ MODULE_TABS = {
             for tab, label, _slug in section["items"]
         ),
     ),
+    "vobia_space": (
+        (
+            "employee_development",
+            "Employee Development",
+            "Vobia Space",
+            ("dashboard:employee_development", "dashboard:employee_program_edit"),
+        ),
+        ("employee_creativity", "Kreativitas Karyawan", "Vobia Space", ("dashboard:employee_creativity",)),
+    ),
     "master_data": (
         (
             "master_data",
@@ -368,6 +378,10 @@ TAB_ENTRY_ROUTES = {
             for tab, _label, slug in section["items"]
         },
     },
+    "vobia_space": {
+        "employee_development": "dashboard:employee_development",
+        "employee_creativity": "dashboard:employee_creativity",
+    },
     "master_data": {"master_data": "master_data:overview"},
     "reconciliation": {"reconciliation": "reconciliation:overview"},
     "guide": {"guide": "dashboard:guide"},
@@ -385,7 +399,7 @@ for module, tabs in MODULE_TABS.items():
 
 
 def module_level(user, module):
-    default_level = "none" if module in {"rnd", "finance"} else "approve"
+    default_level = "none" if module in {"rnd", "finance", "vobia_space"} else "approve"
     return (getattr(user, "module_access", {}) or {}).get(module, default_level)
 
 

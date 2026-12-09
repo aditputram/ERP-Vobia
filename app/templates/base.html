@@ -19,7 +19,7 @@
             </a>
 
             <a class="module-switcher" href="{% url 'dashboard:index' %}">
-                <span>{% if current_business_module == 'rnd' %}RnD{% elif current_business_module == 'marketing' %}Marketing{% elif current_business_module == 'operation' %}Operation{% elif current_business_module == 'finance' %}Finance{% if finance_uat_mode %} · UAT{% endif %}{% else %}Sales{% endif %}</span>
+                <span>{% if current_business_module == 'rnd' %}RnD{% elif current_business_module == 'marketing' %}Marketing{% elif current_business_module == 'operation' %}Operation{% elif current_business_module == 'finance' %}Finance{% if finance_uat_mode %} · UAT{% endif %}{% elif current_business_module == 'vobia_space' %}Vobia Space{% else %}Sales{% endif %}</span>
                 <small>Ganti modul</small>
             </a>
 
@@ -131,6 +131,14 @@
                     {% for item in section.items %}<a class="nav-subitem {% if item.active %}active{% endif %}" href="{{ item.href }}">{{ item.label }}</a>{% endfor %}
                 </div>
                 {% endfor %}
+                {% elif current_business_module == 'vobia_space' %}
+                <span class="nav-label">VOBIA SPACE</span>
+                {% if tab_permissions.vobia_space.employee_development %}
+                <a class="nav-item {% if request.resolver_match.url_name == 'employee_development' or request.resolver_match.url_name == 'employee_program_edit' %}active{% endif %}" href="{% url 'dashboard:employee_development' %}">Employee Development</a>
+                {% endif %}
+                {% if tab_permissions.vobia_space.employee_creativity %}
+                <a class="nav-item {% if request.resolver_match.url_name == 'employee_creativity' %}active{% endif %}" href="{% url 'dashboard:employee_creativity' %}">Kreativitas Karyawan</a>
+                {% endif %}
                 {% else %}
                 <span class="nav-label">SALES</span>
                 {% if tab_permissions.sales.dashboard %}

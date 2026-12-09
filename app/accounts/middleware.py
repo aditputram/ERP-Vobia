@@ -14,6 +14,7 @@ MODULE_PATHS = (
     ("/rnd/", "rnd"),
     ("/marketing/", "marketing"),
     ("/finance/", "finance"),
+    ("/vobia-space/", "vobia_space"),
     ("/master-data/", "master_data"),
     ("/imports/master/", "master_data"),
     ("/reconciliation/", "reconciliation"),

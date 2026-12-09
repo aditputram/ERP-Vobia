@@ -3,6 +3,8 @@ from django.test import TestCase
 from django.urls import reverse
 from unittest.mock import patch
 
+from .models import EmployeeDevelopmentProgram, EmployeeIdea
+
 
 class DashboardAccessTests(TestCase):
     def test_dashboard_requires_login(self):
@@ -41,6 +43,7 @@ class DashboardAccessTests(TestCase):
             "module-rnd.jpg",
             "module-marketing.jpg",
             "module-finance.jpg",
+            "module-vobia-space.jpg",
             "module-human-resource.jpg",
         ):
             self.assertContains(response, image_name)
@@ -66,7 +69,7 @@ class DashboardAccessTests(TestCase):
         self.client.force_login(user)
 
         dashboard = self.client.get(reverse("dashboard:index"))
-        self.assertContains(dashboard, '<button class="module-card-action" type="button" data-access-warning>', count=4)
+        self.assertContains(dashboard, '<button class="module-card-action" type="button" data-access-warning>', count=5)
         self.assertContains(dashboard, "yang tidak berkepentingan dilarang masuk!")
 
         denied = self.client.get(reverse("dashboard:enter_module", args=["operation"]), follow=True)
@@ -191,3 +194,61 @@ class DashboardAccessTests(TestCase):
             with self.subTest(url_name=url_name):
                 response = self.client.get(reverse(url_name))
                 self.assertEqual(response.status_code, 200)
+
+
+class EmployeeSpaceTests(TestCase):
+    def test_module_entry_respects_per_tab_access(self):
+        user = get_user_model().objects.create_user(username="legacy.employee")
+        self.client.force_login(user)
+        development = reverse("dashboard:employee_development")
+        creativity = reverse("dashboard:employee_creativity")
+        self.assertEqual(self.client.get(development).status_code, 403)
+        self.assertEqual(self.client.get(creativity).status_code, 403)
+
+        user.module_access = {"vobia_space": "edit"}
+        user.tab_access = {"vobia_space": ["employee_creativity"]}
+        user.save(update_fields=["module_access", "tab_access"])
+        entry = self.client.get(reverse("dashboard:enter_module", args=["vobia_space"]))
+        self.assertRedirects(entry, creativity)
+        self.assertEqual(self.client.session["active_module"], "vobia_space")
+        self.assertEqual(self.client.get(development).status_code, 403)
+        self.assertContains(self.client.get(creativity), "Ajukan Ide")
+
+    def test_supervisor_creates_and_edits_a_program_staff_can_read(self):
+        development = reverse("dashboard:employee_development")
+        supervisor = get_user_model().objects.create_user(
+            username="space.supervisor", module_access={"vobia_space": "supervisor"},
+        )
+        self.client.force_login(supervisor)
+        program_data = {"title": "Pelatihan", "description": "Sesi internal", "starts_on": "2026-12-15"}
+        self.assertRedirects(self.client.post(development, program_data), development)
+        program = EmployeeDevelopmentProgram.objects.get()
+        edit = reverse("dashboard:employee_program_edit", args=[program.pk])
+        self.assertContains(self.client.get(edit), 'value="2026-12-15"')
+        program_data["title"] = "Pelatihan Desember"
+        self.assertRedirects(self.client.post(edit, program_data), development)
+
+        staff = get_user_model().objects.create_user(
+            username="space.staff", module_access={"vobia_space": "edit"},
+        )
+        self.client.force_login(staff)
+        self.assertContains(self.client.get(development), "Pelatihan Desember")
+        self.assertEqual(self.client.get(edit).status_code, 403)
+        self.assertEqual(self.client.post(development, program_data).status_code, 403)
+        self.assertEqual(EmployeeDevelopmentProgram.objects.count(), 1)
+
+    def test_idea_visible_to_submitter_and_supervisor(self):
+        creativity = reverse("dashboard:employee_creativity")
+        owner, colleague, supervisor = (
+            get_user_model().objects.create_user(username=username, module_access={"vobia_space": level})
+            for username, level in (("owner", "edit"), ("colleague", "edit"), ("supervisor", "supervisor"))
+        )
+        self.client.force_login(owner)
+        idea_data = {"title": "Usulan Workshop", "description": "Belajar dari tim desain", "submitted_by": colleague.pk}
+        self.assertRedirects(self.client.post(creativity, idea_data), creativity)
+        self.assertEqual(EmployeeIdea.objects.get().submitted_by, owner)
+        self.assertContains(self.client.get(creativity), idea_data["title"])
+        self.client.force_login(colleague)
+        self.assertNotContains(self.client.get(creativity), idea_data["title"])
+        self.client.force_login(supervisor)
+        self.assertContains(self.client.get(creativity), idea_data["title"])

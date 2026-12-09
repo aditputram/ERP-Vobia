@@ -72,6 +72,17 @@ MODULES = (
         "image_position": "center 54%",
     },
     {
+        "slug": "vobia_space",
+        "name": "Vobia Space",
+        "eyebrow": "PEOPLE & CREATIVITY",
+        "description": "Program pengembangan dan ruang untuk mengajukan ide kreatif karyawan.",
+        "status": "Aktif",
+        "available": True,
+        "accent": "amber",
+        "image": "img/modules/module-vobia-space.jpg",
+        "image_position": "center 65%",
+    },
+    {
         "slug": "human-resource",
         "name": "Human Resource",
         "eyebrow": "PEOPLE & ORGANIZATION",

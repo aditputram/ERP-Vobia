@@ -61,6 +61,7 @@ def tab_permissions(request):
     return {
         "tab_permissions": permissions,
         "current_business_module": current_module,
+        "vobia_space_page": request.path.startswith("/vobia-space/"),
         "show_system_nav": any(
             permissions[module][tab_key]
             for module, tab_key in (

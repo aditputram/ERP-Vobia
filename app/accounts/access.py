@@ -298,13 +298,14 @@ MODULE_TABS = {
         ),
     ),
     "vobia_space": (
+        ("mobile_legends", "Mobile Legends", "Vobia Space", ("dashboard:vobia_space_home", "dashboard:mobile_legends_cup")),
         (
             "employee_development",
             "Employee Development",
             "Vobia Space",
-            ("dashboard:employee_development", "dashboard:employee_program_edit"),
+            ("dashboard:vobia_space_home", "dashboard:employee_development", "dashboard:employee_program_edit"),
         ),
-        ("employee_creativity", "Kreativitas Karyawan", "Vobia Space", ("dashboard:employee_creativity",)),
+        ("employee_creativity", "Kreativitas Karyawan", "Vobia Space", ("dashboard:vobia_space_home", "dashboard:employee_creativity")),
     ),
     "master_data": (
         (
@@ -379,8 +380,9 @@ TAB_ENTRY_ROUTES = {
         },
     },
     "vobia_space": {
-        "employee_development": "dashboard:employee_development",
-        "employee_creativity": "dashboard:employee_creativity",
+        "mobile_legends": "dashboard:vobia_space_home",
+        "employee_development": "dashboard:vobia_space_home",
+        "employee_creativity": "dashboard:vobia_space_home",
     },
     "master_data": {"master_data": "master_data:overview"},
     "reconciliation": {"reconciliation": "reconciliation:overview"},

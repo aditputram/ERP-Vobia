@@ -3,7 +3,7 @@ from django.test import TestCase
 from django.urls import reverse
 from unittest.mock import patch
 
-from .models import EmployeeDevelopmentProgram, EmployeeIdea
+from .models import EmployeeDevelopmentProgram, EmployeeIdea, MobileLegendsResult
 
 
 class DashboardAccessTests(TestCase):
@@ -209,10 +209,11 @@ class EmployeeSpaceTests(TestCase):
         user.tab_access = {"vobia_space": ["employee_creativity"]}
         user.save(update_fields=["module_access", "tab_access"])
         entry = self.client.get(reverse("dashboard:enter_module", args=["vobia_space"]))
-        self.assertRedirects(entry, creativity)
+        self.assertRedirects(entry, reverse("dashboard:vobia_space_home"))
         self.assertEqual(self.client.session["active_module"], "vobia_space")
         self.assertEqual(self.client.get(development).status_code, 403)
         self.assertContains(self.client.get(creativity), "Ajukan Ide")
+        self.assertEqual(self.client.get(reverse("dashboard:mobile_legends_cup")).status_code, 403)
 
     def test_supervisor_creates_and_edits_a_program_staff_can_read(self):
         development = reverse("dashboard:employee_development")
@@ -252,3 +253,58 @@ class EmployeeSpaceTests(TestCase):
         self.assertNotContains(self.client.get(creativity), idea_data["title"])
         self.client.force_login(supervisor)
         self.assertContains(self.client.get(creativity), idea_data["title"])
+
+
+class MobileLegendsCupTests(TestCase):
+    def test_program_card_and_empty_standings_for_twelve_fixtures(self):
+        user = get_user_model().objects.create_user(
+            username="cup.viewer", module_access={"vobia_space": "view"},
+        )
+        self.client.force_login(user)
+        cup = reverse("dashboard:mobile_legends_cup")
+        home = self.client.get(reverse("dashboard:vobia_space_home"))
+        self.assertContains(home, "mobile-legends.webp")
+        self.assertContains(home, cup)
+        self.assertNotContains(home, '<aside class="sidebar">')
+
+        response = self.client.get(cup)
+        self.assertNotContains(response, '<aside class="sidebar">')
+        self.assertNotContains(response, "Simpan Hasil")
+        teams = {"MATADOR", "SERDADU", "JAYA", "BANGUN"}
+        fixtures = [(match["home"], match["away"]) for leg in response.context["legs"] for match in leg]
+        self.assertCountEqual(fixtures, [(home, away) for home in teams for away in teams if home != away])
+        self.assertEqual({row["team"] for row in response.context["standings"]}, teams)
+        for row in response.context["standings"]:
+            self.assertEqual((row["play"], row["points"], row["pd"]), (0, 0, 0))
+        self.assertEqual(self.client.post(cup, {"fixture": "MATADOR-SERDADU", "home_score": 2, "away_score": 0}).status_code, 403)
+
+    def test_record_and_correct_results_without_double_counting(self):
+        supervisor = get_user_model().objects.create_user(
+            username="cup.supervisor", module_access={"vobia_space": "supervisor"},
+        )
+        self.client.force_login(supervisor)
+        cup = reverse("dashboard:mobile_legends_cup")
+        first_result = {"fixture": "MATADOR-SERDADU", "home_score": 2, "away_score": 0}
+        self.assertRedirects(self.client.post(cup, first_result), cup)
+        self.assertRedirects(self.client.post(cup, first_result), cup)
+        self.assertRedirects(self.client.post(cup, {"fixture": "JAYA-BANGUN", "home_score": 1, "away_score": 1}), cup)
+        self.assertRedirects(self.client.post(cup, {"fixture": "SERDADU-MATADOR", "home_score": 3, "away_score": 0}), cup)
+
+        standings = self.client.get(cup).context["standings"]
+        self.assertEqual([row["team"] for row in standings], ["SERDADU", "MATADOR", "JAYA", "BANGUN"])
+        self.assertEqual(
+            [(row["play"], row["win"], row["draw"], row["lose"], row["scored"], row["conceded"], row["pd"], row["points"])
+             for row in standings],
+            [(2, 1, 0, 1, 3, 2, 1, 3), (2, 1, 0, 1, 2, 3, -1, 3), (1, 0, 1, 0, 1, 1, 0, 1), (1, 0, 1, 0, 1, 1, 0, 1)],
+        )
+
+        edit = f"{cup}?fixture=SERDADU-MATADOR"
+        self.assertContains(self.client.get(edit), 'value="3"')
+        self.assertRedirects(self.client.post(edit, {"home_score": 1, "away_score": 1}), cup)
+        standings = self.client.get(cup).context["standings"]
+        self.assertEqual([(row["team"], row["points"]) for row in standings], [("MATADOR", 4), ("JAYA", 1), ("BANGUN", 1), ("SERDADU", 1)])
+        self.assertEqual(MobileLegendsResult.objects.count(), 3)
+
+        invalid = self.client.post(cup, {"fixture": "MATADOR-MATADOR", "home_score": -1, "away_score": 0})
+        self.assertEqual(set(invalid.context["form"].errors), {"fixture", "home_score"})
+        self.assertEqual(MobileLegendsResult.objects.count(), 3)

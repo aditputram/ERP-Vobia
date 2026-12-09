@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Mobile Legends Cup{% endblock %}
+{% block content %}
+<header class="page-header">
+    <div><p class="eyebrow">Liga Home &amp; Away · 4 Tim</p><h1>Mobile Legends Cup</h1></div>
+    {% if form %}<a class="primary-button" href="#match-result">Input Hasil</a>{% endif %}
+</header>
+
+<section class="panel">
+    <div class="panel-header"><h2>Standings</h2></div>
+    <div class="table-wrap">
+        <table class="mobile-legends-standings">
+            <thead>
+                <tr>
+                    <th scope="col">Tim</th><th scope="col">Play</th><th scope="col">Win</th>
+                    <th scope="col">Draw</th><th scope="col">Lose</th><th scope="col">(+)</th>
+                    <th scope="col">(-)</th><th scope="col"><abbr title="Point Difference">PD</abbr></th>
+                    <th scope="col">Points</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in standings %}
+                <tr>
+                    <th scope="row">{{ row.team }}</th><td>{{ row.play }}</td><td>{{ row.win }}</td>
+                    <td>{{ row.draw }}</td><td>{{ row.lose }}</td><td>{{ row.scored }}</td>
+                    <td>{{ row.conceded }}</td><td>{{ row.pd }}</td>
+                    <td><strong>{{ row.points }}</strong></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <p class="mobile-legends-rules">Menang 3 poin · Seri 1 poin · Kalah 0 poin. Urutan ditentukan dari Points, PD (selisih skor), lalu (+) atau total skor yang dicetak.</p>
+</section>
+
+{% if form %}
+<section class="panel section-gap" id="match-result">
+    <div class="panel-header">
+        <h2>Input Hasil Pertandingan</h2>
+        {% if fixed_fixture %}<a class="secondary-button compact" href="{% url 'dashboard:mobile_legends_cup' %}#match-result">Pilih Pertandingan Lain</a>{% endif %}
+    </div>
+    <form method="post" action="#match-result" class="stack-form">
+        {% csrf_token %}
+        <div class="mobile-legends-result-fields">
+            {{ form.as_p }}
+            <button class="primary-button" type="submit">Simpan Hasil</button>
+        </div>
+    </form>
+</section>
+{% endif %}
+
+<section class="panel section-gap">
+    <div class="panel-header"><h2>Pertandingan</h2></div>
+    <div class="table-wrap">
+        <table class="mobile-legends-matches">
+            <thead><tr><th scope="col">Home</th><th scope="col">Away</th><th scope="col">Hasil</th>{% if form %}<th scope="col">Aksi</th>{% endif %}</tr></thead>
+            {% for leg in legs %}
+            <tbody>
+                <tr><th class="mobile-legends-leg" scope="rowgroup" colspan="{% if form %}4{% else %}3{% endif %}">Leg {{ forloop.counter }}</th></tr>
+                {% for match in leg %}
+                <tr>
+                    <td>{{ match.home }}</td><td>{{ match.away }}</td>
+                    <td>{% if match.result %}<strong>{{ match.result.home_score }} – {{ match.result.away_score }}</strong>{% else %}Belum main{% endif %}</td>
+                    {% if form %}
+                    <td><a class="row-link" href="?fixture={{ match.fixture }}#match-result" aria-label="{% if match.result %}Edit{% else %}Isi{% endif %} hasil {{ match.home }} vs {{ match.away }}">{% if match.result %}Edit{% else %}Isi hasil{% endif %}</a></td>
+                    {% endif %}
+                </tr>
+                {% endfor %}
+            </tbody>
+            {% endfor %}
+        </table>
+    </div>
+</section>
+{% endblock %}

@@ -726,6 +726,38 @@ tbody tr:last-child td { border-bottom: 0; }
 .module-card.coming-soon { filter: saturate(.86); }
 .module-card.coming-soon .module-icon { opacity: .78; }
 .module-card.coming-soon .module-card-action { color: rgba(255,255,255,.82); background: rgba(10,12,10,.62); }
+.vobia-space-shell { display: block; }
+.vobia-space-shell .main-content { width: min(1180px, 100%); margin-inline: auto; }
+.vobia-space-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px max(18px, calc((100% - 1120px) / 2));
+    color: white;
+    background: var(--nav);
+}
+.vobia-space-brand { font-size: 19px; font-weight: 800; }
+.space-program-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); gap: 16px; }
+.space-program-card { display: block; overflow: hidden; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow); }
+.space-program-card:hover { border-color: #77961b; }
+.space-program-card img { display: block; width: 100%; height: auto; }
+.space-program-card > div { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 16px; }
+.space-program-card h2 { margin: 0; font-size: 20px; }
+.space-program-card p { margin: 5px 0 0; color: var(--muted); }
+.space-program-card span { font-size: 20px; }
+.mobile-legends-standings tr > :not(:first-child) { text-align: center; }
+.mobile-legends-standings tbody th, .mobile-legends-standings td, .mobile-legends-matches td { color: var(--ink); font-size: 12px; }
+.mobile-legends-standings tbody th { letter-spacing: 0; }
+.mobile-legends-standings tr > :last-child, .mobile-legends-leg { background: #edf5d3; }
+.mobile-legends-rules { margin: 12px 0 0; color: var(--muted); font-size: 12px; }
+.mobile-legends-result-fields { display: grid; grid-template-columns: minmax(0, 2fr) repeat(2, minmax(80px, 1fr)) auto; gap: 10px; align-items: end; }
+.mobile-legends-result-fields p { margin: 0; }
+.mobile-legends-result-fields .errorlist { grid-column: 1 / -1; }
+@media (max-width: 630px) {
+    .mobile-legends-standings :is(th, td), .mobile-legends-matches :is(th, td) { padding: 8px 4px; font-size: 10px; letter-spacing: 0; }
+    .mobile-legends-result-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .mobile-legends-result-fields p:has(select), .mobile-legends-result-fields button { grid-column: 1 / -1; }
+}
 .employee-space-cover {
     display: grid;
     grid-template-columns: 1fr 46%;

@@ -1,7 +1,8 @@
 from django.urls import path
 
 from . import views
-from .employee_space import employee_creativity, employee_development
+from .employee_space import employee_creativity, employee_development, vobia_space_home
+from .mobile_legends import mobile_legends_cup
 from .instagram import connection
 from .instagram_report import dashboard as instagram_dashboard
 from .tiktok import callback as tiktok_callback, connection as tiktok_connection, oauth_start as tiktok_oauth_start
@@ -43,7 +44,9 @@ urlpatterns = [
     path("marketing/partnerships/<uuid:partnership_id>/edit/", partnership_edit, name="partnership_edit"),
     path("marketing/partnerships/<uuid:partnership_id>/delete/", partnership_delete, name="partnership_delete"),
     path("marketing/partnerships/<uuid:partnership_id>/", partnership_detail, name="partnership_detail"),
-    path("vobia-space/", employee_development, name="employee_development"),
+    path("vobia-space/", vobia_space_home, name="vobia_space_home"),
+    path("vobia-space/mobile-legends/", mobile_legends_cup, name="mobile_legends_cup"),
+    path("vobia-space/employee-development/", employee_development, name="employee_development"),
     path("vobia-space/program/<int:program_id>/edit/", employee_development, name="employee_program_edit"),
     path("vobia-space/creativity/", employee_creativity, name="employee_creativity"),
     path("", views.index, name="index"),

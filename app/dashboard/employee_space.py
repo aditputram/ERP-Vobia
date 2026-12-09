@@ -30,6 +30,12 @@ class IdeaForm(forms.ModelForm):
 
 
 @login_required
+@require_http_methods(["GET", "HEAD"])
+def vobia_space_home(request):
+    return render(request, "dashboard/employee_space_home.html")
+
+
+@login_required
 @require_http_methods(["GET", "HEAD", "POST"])
 def employee_development(request, program_id=None):
     can_manage = request.user.is_superuser or module_level(request.user, "vobia_space") in {"supervisor", "approve"}

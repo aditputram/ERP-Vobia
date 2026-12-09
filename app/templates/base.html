@@ -11,8 +11,8 @@
     <script src="{% static 'js/app.js' %}?v=20260921-01" defer></script>
 </head>
 <body{% if request.GET.embed == "1" %} class="chat-embedded"{% endif %}>
-    <div class="app-shell{% if request.resolver_match.namespace == 'accounts' %} system-shell{% endif %}">
-        {% if request.resolver_match.namespace != 'accounts' %}
+    <div class="app-shell{% if vobia_space_page %} vobia-space-shell{% elif request.resolver_match.namespace == 'accounts' %} system-shell{% endif %}">
+        {% if request.resolver_match.namespace != 'accounts' and not vobia_space_page %}
         <aside class="sidebar">
             <a class="brand" href="{% url 'dashboard:index' %}" title="Kembali ke pemilihan modul">
                 <img class="brand-logo" src="{% static 'img/logo-vobia.png' %}" alt="Vobia">
@@ -131,15 +131,7 @@
                     {% for item in section.items %}<a class="nav-subitem {% if item.active %}active{% endif %}" href="{{ item.href }}">{{ item.label }}</a>{% endfor %}
                 </div>
                 {% endfor %}
-                {% elif current_business_module == 'vobia_space' %}
-                <span class="nav-label">VOBIA SPACE</span>
-                {% if tab_permissions.vobia_space.employee_development %}
-                <a class="nav-item {% if request.resolver_match.url_name == 'employee_development' or request.resolver_match.url_name == 'employee_program_edit' %}active{% endif %}" href="{% url 'dashboard:employee_development' %}">Employee Development</a>
-                {% endif %}
-                {% if tab_permissions.vobia_space.employee_creativity %}
-                <a class="nav-item {% if request.resolver_match.url_name == 'employee_creativity' %}active{% endif %}" href="{% url 'dashboard:employee_creativity' %}">Kreativitas Karyawan</a>
-                {% endif %}
-                {% else %}
+                {% elif current_business_module != 'vobia_space' %}
                 <span class="nav-label">SALES</span>
                 {% if tab_permissions.sales.dashboard %}
                 <a class="nav-item {% if request.resolver_match.url_name == 'dashboard' and request.resolver_match.namespace == 'sales' %}active{% endif %}" href="{% url 'sales:dashboard' %}">
@@ -202,6 +194,13 @@
                 </form>
             </div>
         </aside>
+        {% endif %}
+
+        {% if vobia_space_page %}
+        <nav class="vobia-space-topbar" aria-label="Navigasi Vobia Space">
+            <a class="vobia-space-brand" href="{% url 'dashboard:vobia_space_home' %}">Vobia Space</a>
+            <a class="secondary-button" href="{% url 'dashboard:index' %}">Pilih Modul</a>
+        </nav>
         {% endif %}
 
         {% if request.user.is_authenticated and request.GET.embed != '1' %}

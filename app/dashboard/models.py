@@ -236,3 +236,9 @@ class EmployeeIdea(models.Model):
 
     class Meta:
         ordering = ("-submitted_at", "-id")
+
+
+class MobileLegendsResult(models.Model):
+    fixture = models.CharField(primary_key=True, max_length=35)
+    home_score = models.PositiveSmallIntegerField()
+    away_score = models.PositiveSmallIntegerField()

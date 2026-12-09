@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Program{% endblock %}
+{% block content %}
+<header class="page-header"><div><h1>Program</h1></div></header>
+{% if tab_permissions.vobia_space.mobile_legends %}
+<div class="space-program-grid">
+    <a class="space-program-card" href="{% url 'dashboard:mobile_legends_cup' %}">
+        <img src="{% static 'img/modules/mobile-legends.webp' %}" alt="" width="1280" height="720">
+        <div>
+            <div><h2>Mobile Legends</h2><p>Cup · Liga Home &amp; Away</p></div>
+            <span aria-hidden="true">→</span>
+        </div>
+    </a>
+</div>
+{% else %}
+<div class="empty-state">Belum ada program yang bisa lu akses.</div>
+{% endif %}
+{% endblock %}

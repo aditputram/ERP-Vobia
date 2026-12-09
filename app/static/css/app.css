@@ -736,6 +736,7 @@ tbody tr:last-child td { border-bottom: 0; }
     color: white;
     background: var(--nav);
 }
+.vobia-space-topbar .secondary-button { color: #000; }
 .vobia-space-brand { font-size: 19px; font-weight: 800; }
 .space-program-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); gap: 16px; }
 .space-program-card { display: block; overflow: hidden; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow); }

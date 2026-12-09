@@ -1,6 +1,6 @@
 from django.http import HttpResponseForbidden
 
-from .access import VIEW_TABS, can_access_tab, module_level
+from .access import VIEW_TABS, VOBIA_SPACE_PROGRAM_ROUTES, can_access_tab, module_level
 
 
 MODULE_PATHS = (
@@ -35,10 +35,12 @@ class ModuleAccessMiddleware:
         if user.is_authenticated and not user.is_superuser:
             module = next((key for prefix, key in MODULE_PATHS if request.path.startswith(prefix)), None)
             if module:
+                view_name = getattr(request.resolver_match, "view_name", "") or ""
+                if module == "vobia_space" and view_name in VOBIA_SPACE_PROGRAM_ROUTES:
+                    return None
                 level = module_level(user, module)
                 if level == "none":
                     return HttpResponseForbidden("Akun ini tidak memiliki akses ke modul tersebut.")
-                view_name = getattr(request.resolver_match, "view_name", "") or ""
                 route_permission = VIEW_TABS.get(view_name)
                 if route_permission:
                     route_module, tab_keys = route_permission

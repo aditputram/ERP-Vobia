@@ -69,7 +69,7 @@ class DashboardAccessTests(TestCase):
         self.client.force_login(user)
 
         dashboard = self.client.get(reverse("dashboard:index"))
-        self.assertContains(dashboard, '<button class="module-card-action" type="button" data-access-warning>', count=5)
+        self.assertContains(dashboard, '<button class="module-card-action" type="button" data-access-warning>', count=4)
         self.assertContains(dashboard, "yang tidak berkepentingan dilarang masuk!")
 
         denied = self.client.get(reverse("dashboard:enter_module", args=["operation"]), follow=True)
@@ -197,13 +197,14 @@ class DashboardAccessTests(TestCase):
 
 
 class EmployeeSpaceTests(TestCase):
-    def test_module_entry_respects_per_tab_access(self):
-        user = get_user_model().objects.create_user(username="legacy.employee")
+    def test_module_entry_opens_for_all_without_exposing_legacy_tabs(self):
+        user = get_user_model().objects.create_user(username="deni")
         self.client.force_login(user)
         development = reverse("dashboard:employee_development")
         creativity = reverse("dashboard:employee_creativity")
         self.assertEqual(self.client.get(development).status_code, 403)
         self.assertEqual(self.client.get(creativity).status_code, 403)
+        self.assertEqual(self.client.get(reverse("dashboard:mobile_legends_cup")).status_code, 200)
 
         user.module_access = {"vobia_space": "edit"}
         user.tab_access = {"vobia_space": ["employee_creativity"]}
@@ -213,12 +214,11 @@ class EmployeeSpaceTests(TestCase):
         self.assertEqual(self.client.session["active_module"], "vobia_space")
         self.assertEqual(self.client.get(development).status_code, 403)
         self.assertContains(self.client.get(creativity), "Ajukan Ide")
-        self.assertEqual(self.client.get(reverse("dashboard:mobile_legends_cup")).status_code, 403)
 
     def test_supervisor_creates_and_edits_a_program_staff_can_read(self):
         development = reverse("dashboard:employee_development")
         supervisor = get_user_model().objects.create_user(
-            username="space.supervisor", module_access={"vobia_space": "supervisor"},
+            username="aditya", module_access={"vobia_space": "supervisor"},
         )
         self.client.force_login(supervisor)
         program_data = {"title": "Pelatihan", "description": "Sesi internal", "starts_on": "2026-12-15"}
@@ -230,10 +230,11 @@ class EmployeeSpaceTests(TestCase):
         self.assertRedirects(self.client.post(edit, program_data), development)
 
         staff = get_user_model().objects.create_user(
-            username="space.staff", module_access={"vobia_space": "edit"},
+            username="space.staff", module_access={"vobia_space": "approve"},
         )
         self.client.force_login(staff)
         self.assertContains(self.client.get(development), "Pelatihan Desember")
+        self.assertNotContains(self.client.get(development), "Tambah Program")
         self.assertEqual(self.client.get(edit).status_code, 403)
         self.assertEqual(self.client.post(development, program_data).status_code, 403)
         self.assertEqual(EmployeeDevelopmentProgram.objects.count(), 1)
@@ -242,7 +243,7 @@ class EmployeeSpaceTests(TestCase):
         creativity = reverse("dashboard:employee_creativity")
         owner, colleague, supervisor = (
             get_user_model().objects.create_user(username=username, module_access={"vobia_space": level})
-            for username, level in (("owner", "edit"), ("colleague", "edit"), ("supervisor", "supervisor"))
+            for username, level in (("deni", "edit"), ("colleague", "edit"), ("supervisor", "supervisor"))
         )
         self.client.force_login(owner)
         idea_data = {"title": "Usulan Workshop", "description": "Belajar dari tim desain", "submitted_by": colleague.pk}
@@ -251,17 +252,21 @@ class EmployeeSpaceTests(TestCase):
         self.assertContains(self.client.get(creativity), idea_data["title"])
         self.client.force_login(colleague)
         self.assertNotContains(self.client.get(creativity), idea_data["title"])
+        self.assertEqual(self.client.post(creativity, idea_data).status_code, 403)
         self.client.force_login(supervisor)
         self.assertContains(self.client.get(creativity), idea_data["title"])
 
 
 class MobileLegendsCupTests(TestCase):
     def test_program_card_and_empty_standings_for_twelve_fixtures(self):
+        cup = reverse("dashboard:mobile_legends_cup")
+        self.assertRedirects(self.client.get(cup), f"{reverse('accounts:login')}?next={cup}")
         user = get_user_model().objects.create_user(
-            username="cup.viewer", module_access={"vobia_space": "view"},
+            username="cup.viewer", module_access={"vobia_space": "none"}, tab_access={"vobia_space": []},
         )
         self.client.force_login(user)
-        cup = reverse("dashboard:mobile_legends_cup")
+        index = self.client.get(reverse("dashboard:index"))
+        self.assertTrue(next(module for module in index.context["modules"] if module["slug"] == "vobia_space")["accessible"])
         home = self.client.get(reverse("dashboard:vobia_space_home"))
         self.assertContains(home, "mobile-legends.webp")
         self.assertContains(home, cup)
@@ -278,11 +283,31 @@ class MobileLegendsCupTests(TestCase):
             self.assertEqual((row["play"], row["points"], row["pd"]), (0, 0, 0))
         self.assertEqual(self.client.post(cup, {"fixture": "MATADOR-SERDADU", "home_score": 2, "away_score": 0}).status_code, 403)
 
+    def test_only_three_named_accounts_can_record_even_with_other_role_settings(self):
+        cup = reverse("dashboard:mobile_legends_cup")
+        data = {"fixture": "MATADOR-SERDADU", "home_score": 2, "away_score": 0}
+        user_model = get_user_model()
+        for username in ("aditya", "deni", "fahmi"):
+            with self.subTest(editor=username):
+                user = user_model.objects.create_user(
+                    username=username, module_access={"vobia_space": "none"}, tab_access={"vobia_space": []},
+                )
+                self.client.force_login(user)
+                self.assertContains(self.client.get(cup), "Simpan Hasil")
+                self.assertRedirects(self.client.post(cup, data), cup)
+        for user in (
+            user_model.objects.create_user(username="cup.approver", module_access={"vobia_space": "approve"}),
+            user_model.objects.create_superuser(username="other.admin"),
+        ):
+            with self.subTest(viewer=user.username):
+                self.client.force_login(user)
+                self.assertNotContains(self.client.get(cup), "Simpan Hasil")
+                self.assertEqual(self.client.post(cup, {**data, "home_score": 3}).status_code, 403)
+        self.assertEqual(MobileLegendsResult.objects.get().home_score, 2)
+
     def test_record_and_correct_results_without_double_counting(self):
-        supervisor = get_user_model().objects.create_user(
-            username="cup.supervisor", module_access={"vobia_space": "supervisor"},
-        )
-        self.client.force_login(supervisor)
+        editor = get_user_model().objects.create_user(username="deni")
+        self.client.force_login(editor)
         cup = reverse("dashboard:mobile_legends_cup")
         first_result = {"fixture": "MATADOR-SERDADU", "home_score": 2, "away_score": 0}
         self.assertRedirects(self.client.post(cup, first_result), cup)

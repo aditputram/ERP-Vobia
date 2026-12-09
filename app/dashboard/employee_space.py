@@ -6,7 +6,7 @@ from django.http import HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
 
-from accounts.access import module_level
+from accounts.access import can_edit_vobia_space, module_level
 from audit.services import record_audit
 
 from .models import EmployeeDevelopmentProgram, EmployeeIdea
@@ -38,9 +38,11 @@ def vobia_space_home(request):
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
 def employee_development(request, program_id=None):
-    can_manage = request.user.is_superuser or module_level(request.user, "vobia_space") in {"supervisor", "approve"}
+    can_manage = can_edit_vobia_space(request.user) and (
+        request.user.is_superuser or module_level(request.user, "vobia_space") in {"supervisor", "approve"}
+    )
     if (program_id is not None or request.method == "POST") and not can_manage:
-        return HttpResponseForbidden("Pengelolaan program memerlukan akses Supervisor atau Approve.")
+        return HttpResponseForbidden("Akun ini tidak memiliki akses untuk mengelola program.")
     program = get_object_or_404(EmployeeDevelopmentProgram, pk=program_id) if program_id is not None else None
     form = None
     if can_manage:
@@ -77,7 +79,7 @@ def employee_development(request, program_id=None):
 def employee_creativity(request):
     level = module_level(request.user, "vobia_space")
     can_manage = request.user.is_superuser or level in {"supervisor", "approve"}
-    can_submit = can_manage or level == "edit"
+    can_submit = can_edit_vobia_space(request.user) and (can_manage or level == "edit")
     if request.method == "POST" and not can_submit:
         return HttpResponseForbidden("Pengajuan ide memerlukan akses Input / Edit.")
     form = None

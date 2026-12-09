@@ -1,13 +1,17 @@
 from finance.catalog import FINANCE_NAV_SECTIONS, ROUTES as FINANCE_ROUTES
 
 
+VOBIA_SPACE_PROGRAM_ROUTES = {"dashboard:vobia_space_home", "dashboard:mobile_legends_cup"}
+VOBIA_SPACE_EDITORS = frozenset({"aditya", "deni", "fahmi"})
+
+
 MODULES = (
     ("sales", "Sales"),
     ("operation", "Operation"),
     ("rnd", "RnD"),
     ("marketing", "Marketing"),
     ("finance", "Finance"),
-    ("vobia_space", "Vobia Space"),
+    ("vobia_space", "Vobia Space · Program Lama"),
     ("master_data", "Master Data"),
     ("reconciliation", "Reconciliation"),
     ("guide", "Panduan & UAT"),
@@ -298,14 +302,13 @@ MODULE_TABS = {
         ),
     ),
     "vobia_space": (
-        ("mobile_legends", "Mobile Legends", "Vobia Space", ("dashboard:vobia_space_home", "dashboard:mobile_legends_cup")),
         (
             "employee_development",
             "Employee Development",
             "Vobia Space",
-            ("dashboard:vobia_space_home", "dashboard:employee_development", "dashboard:employee_program_edit"),
+            ("dashboard:employee_development", "dashboard:employee_program_edit"),
         ),
-        ("employee_creativity", "Kreativitas Karyawan", "Vobia Space", ("dashboard:vobia_space_home", "dashboard:employee_creativity")),
+        ("employee_creativity", "Kreativitas Karyawan", "Vobia Space", ("dashboard:employee_creativity",)),
     ),
     "master_data": (
         (
@@ -379,11 +382,6 @@ TAB_ENTRY_ROUTES = {
             for tab, _label, slug in section["items"]
         },
     },
-    "vobia_space": {
-        "mobile_legends": "dashboard:vobia_space_home",
-        "employee_development": "dashboard:vobia_space_home",
-        "employee_creativity": "dashboard:vobia_space_home",
-    },
     "master_data": {"master_data": "master_data:overview"},
     "reconciliation": {"reconciliation": "reconciliation:overview"},
     "guide": {"guide": "dashboard:guide"},
@@ -422,7 +420,15 @@ def can_access_tab(user, module, tab_key):
     )
 
 
+def can_edit_vobia_space(user):
+    return user.is_authenticated and user.get_username() in VOBIA_SPACE_EDITORS
+
+
 def first_allowed_route(user, module):
+    if module == "vobia_space":
+        return "dashboard:vobia_space_home" if user.is_authenticated else None
+    if not user.is_superuser and module_level(user, module) == "none":
+        return None
     allowed = allowed_tab_keys(user, module)
     default_tabs = {
         "sales": "dashboard",

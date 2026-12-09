@@ -6,7 +6,7 @@ from django.http import HttpResponseForbidden
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_http_methods
 
-from accounts.access import module_level
+from accounts.access import can_edit_vobia_space
 from audit.services import record_audit
 
 from .models import MobileLegendsResult
@@ -67,9 +67,9 @@ def standings_for(results):
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
 def mobile_legends_cup(request):
-    can_record = request.user.is_superuser or module_level(request.user, "vobia_space") in {"supervisor", "approve"}
+    can_record = can_edit_vobia_space(request.user)
     if request.method == "POST" and not can_record:
-        return HttpResponseForbidden("Input hasil memerlukan akses Supervisor atau Approve.")
+        return HttpResponseForbidden("Akun ini hanya memiliki akses lihat hasil pertandingan.")
 
     results = MobileLegendsResult.objects.in_bulk(FIXTURES)
     form = None

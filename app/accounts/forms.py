@@ -97,7 +97,7 @@ class ManagedUserForm(forms.ModelForm):
         for key, label in MODULES:
             level = cleaned.get(f"access_{key}")
             tabs = cleaned.get(f"tabs_{key}") or []
-            if level != "none" and not tabs:
+            if key != "vobia_space" and level != "none" and not tabs:
                 self.add_error(f"tabs_{key}", f"Pilih minimal satu tab untuk modul {label}.")
             if level == "none":
                 cleaned[f"tabs_{key}"] = []

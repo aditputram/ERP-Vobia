@@ -8,7 +8,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
 from audit.services import record_audit
-from accounts.access import first_allowed_route, module_level
+from accounts.access import first_allowed_route
 from chat.context_processors import unread_chat
 from chat.models import ChatMessage, ChatThread, accessible_threads
 from rnd.context_processors import available_notification_modules, rnd_notifications
@@ -199,12 +199,7 @@ def index(request):
     modules = [
         {
             **module,
-            "accessible": not module["available"]
-            or request.user.is_superuser
-            or (
-                module_level(request.user, module["slug"]) != "none"
-                and first_allowed_route(request.user, module["slug"]) is not None
-            ),
+            "accessible": not module["available"] or first_allowed_route(request.user, module["slug"]) is not None,
         }
         for module in MODULES
     ]
@@ -224,9 +219,7 @@ def enter_module(request, module_slug):
         )
         return redirect("dashboard:index")
     destination = first_allowed_route(request.user, module_slug)
-    if not request.user.is_superuser and (
-        module_level(request.user, module_slug) == "none" or destination is None
-    ):
+    if destination is None:
         messages.error(request, "yang tidak berkepentingan dilarang masuk!")
         return redirect("dashboard:index")
 
@@ -238,7 +231,7 @@ def enter_module(request, module_slug):
         entity_id=module_slug,
         metadata={"module_name": module["name"]},
     )
-    return redirect(destination or first_allowed_route(request.user, module_slug))
+    return redirect(destination)
 
 
 @login_required

@@ -746,6 +746,15 @@ tbody tr:last-child td { border-bottom: 0; }
 .space-program-card h2 { margin: 0; font-size: 20px; }
 .space-program-card p { margin: 5px 0 0; color: var(--muted); }
 .space-program-card span { font-size: 20px; }
+.mini-soccer-match-form, .mini-soccer-registration-form { display: grid; gap: 10px; align-items: end; }
+.mini-soccer-match-form { grid-template-columns: minmax(0, 230px) max-content; }
+.mini-soccer-registration-form { grid-template-columns: repeat(3, minmax(0, 1fr)) max-content; }
+.mini-soccer-match-form p, .mini-soccer-registration-form p { margin: 0; }
+.mini-soccer-match-form .errorlist, .mini-soccer-registration-form .errorlist { grid-column: 1 / -1; }
+.mini-soccer-roster td { font-size: 12px; }
+@media (max-width: 630px) {
+    .mini-soccer-match-form, .mini-soccer-registration-form { grid-template-columns: minmax(0, 1fr); }
+}
 .mobile-legends-standings tr > :not(:first-child) { text-align: center; }
 .mobile-legends-standings tbody th, .mobile-legends-standings td, .mobile-legends-matches td { color: var(--ink); font-size: 12px; }
 .mobile-legends-standings tbody th { letter-spacing: 0; }

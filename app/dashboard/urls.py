@@ -2,6 +2,7 @@ from django.urls import path
 
 from . import views
 from .employee_space import employee_creativity, employee_development, vobia_space_home
+from .mini_soccer import mini_soccer, mini_soccer_matches
 from .mobile_legends import mobile_legends_cup
 from .instagram import connection
 from .instagram_report import dashboard as instagram_dashboard
@@ -46,6 +47,8 @@ urlpatterns = [
     path("marketing/partnerships/<uuid:partnership_id>/", partnership_detail, name="partnership_detail"),
     path("vobia-space/", vobia_space_home, name="vobia_space_home"),
     path("vobia-space/mobile-legends/", mobile_legends_cup, name="mobile_legends_cup"),
+    path("vobia-space/mini-soccer/", mini_soccer, name="mini_soccer"),
+    path("vobia-space/mini-soccer/pertandingan/", mini_soccer_matches, name="mini_soccer_matches"),
     path("vobia-space/employee-development/", employee_development, name="employee_development"),
     path("vobia-space/program/<int:program_id>/edit/", employee_development, name="employee_program_edit"),
     path("vobia-space/creativity/", employee_creativity, name="employee_creativity"),

@@ -1,7 +1,12 @@
 from finance.catalog import FINANCE_NAV_SECTIONS, ROUTES as FINANCE_ROUTES
 
 
-VOBIA_SPACE_PROGRAM_ROUTES = {"dashboard:vobia_space_home", "dashboard:mobile_legends_cup"}
+VOBIA_SPACE_PROGRAM_ROUTES = {
+    "dashboard:vobia_space_home",
+    "dashboard:mobile_legends_cup",
+    "dashboard:mini_soccer",
+    "dashboard:mini_soccer_matches",
+}
 VOBIA_SPACE_EDITORS = frozenset({"aditya", "deni", "fahmi"})
 
 

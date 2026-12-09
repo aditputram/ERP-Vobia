@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Mini Soccer{% endblock %}
+{% block content %}
+<header class="page-header"><div><h1>Mini Soccer</h1></div></header>
+<nav class="header-actions" aria-label="Menu Mini Soccer">
+    <a class="{% if is_match_menu %}secondary-button{% else %}primary-button{% endif %}"
+       href="{% url 'dashboard:mini_soccer' %}"{% if not is_match_menu %} aria-current="page"{% endif %}>Registrasi</a>
+    {% if can_create_match %}
+    <a class="{% if is_match_menu %}primary-button{% else %}secondary-button{% endif %}"
+       href="{% url 'dashboard:mini_soccer_matches' %}"{% if is_match_menu %} aria-current="page"{% endif %}>Pertandingan</a>
+    {% endif %}
+</nav>
+
+{% if is_match_menu %}
+<section class="panel section-gap">
+    <div class="panel-header"><h2>Buat Pertandingan</h2></div>
+    <form method="post" class="stack-form">
+        {% csrf_token %}
+        <div class="mini-soccer-match-form">
+            {{ form.as_p }}
+            <button class="primary-button" type="submit">Buka Registrasi</button>
+        </div>
+    </form>
+</section>
+
+{% for match in matches %}
+{% with players=match.registrations.all %}
+<section class="panel section-gap mini-soccer-roster">
+    <div class="panel-header">
+        <h2>{{ match.playing_date|date:"j F Y" }}</h2>
+        <span>{{ players|length }} pemain</span>
+    </div>
+    {% if players %}
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th scope="col">Nama</th><th scope="col">Posisi</th></tr></thead>
+            <tbody>
+                {% for registration in players %}
+                <tr><td>{{ registration.name }}</td><td>{{ registration.get_position_display }}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state">Belum ada pemain terdaftar.</div>
+    {% endif %}
+</section>
+{% endwith %}
+{% endfor %}
+{% else %}
+<section class="panel section-gap">
+    <div class="panel-header"><h2>Registrasi Pemain</h2></div>
+    {% if has_matches %}
+    <form method="post" class="stack-form">
+        {% csrf_token %}
+        <div class="mini-soccer-registration-form">
+            {{ form.as_p }}
+            <button class="primary-button" type="submit">Daftar Bermain</button>
+        </div>
+    </form>
+    {% else %}
+    <div class="empty-state">Registrasi dibuka setelah Fahmi membuat pertandingan.</div>
+    {% endif %}
+</section>
+
+{% if registrations %}
+<section class="panel section-gap mini-soccer-roster">
+    <div class="panel-header"><h2>Registrasi Saya</h2></div>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th scope="col">Tanggal Bermain</th><th scope="col">Nama</th><th scope="col">Posisi</th></tr></thead>
+            <tbody>
+                {% for registration in registrations %}
+                <tr>
+                    <td>{{ registration.match.playing_date|date:"j F Y" }}</td>
+                    <td>{{ registration.name }}</td>
+                    <td>{{ registration.get_position_display }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

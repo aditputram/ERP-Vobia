@@ -4,6 +4,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
+from django.utils.formats import date_format
 
 
 class Campaign(models.Model):
@@ -242,3 +243,35 @@ class MobileLegendsResult(models.Model):
     fixture = models.CharField(primary_key=True, max_length=35)
     home_score = models.PositiveSmallIntegerField()
     away_score = models.PositiveSmallIntegerField()
+
+
+class MiniSoccerMatch(models.Model):
+    playing_date = models.DateField("Tanggal bermain", unique=True)
+
+    class Meta:
+        ordering = ("playing_date",)
+
+    def __str__(self):
+        return date_format(self.playing_date, "j F Y")
+
+
+class MiniSoccerRegistration(models.Model):
+    class Position(models.TextChoices):
+        STRIKER = "STRIKER", "Striker"
+        RIGHT_WINGER = "RIGHT_WINGER", "Right Winger"
+        LEFT_WINGER = "LEFT_WINGER", "Left Winger"
+        RIGHT_BACK = "RIGHT_BACK", "Right Back"
+        LEFT_BACK = "LEFT_BACK", "Left Back"
+        CENTRAL_BACK = "CENTRAL_BACK", "Central Back"
+        GOAL_KEEPER = "GOAL_KEEPER", "Goal Keeper"
+
+    match = models.ForeignKey(MiniSoccerMatch, on_delete=models.PROTECT, related_name="registrations")
+    player = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    name = models.CharField("Nama", max_length=200)
+    position = models.CharField("Posisi", max_length=16, choices=Position.choices)
+
+    class Meta:
+        ordering = ("name", "id")
+        constraints = [
+            models.UniqueConstraint(fields=("match", "player"), name="dashboard_mini_soccer_unique_player"),
+        ]

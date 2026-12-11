@@ -2838,7 +2838,7 @@ class SalesReportRouteTests(TestCase):
             1,
         )
 
-    def test_pivot_str_uses_sales_qty_divided_by_beginning_qty(self):
+    def test_pivot_beginning_qty_matches_the_str_denominator(self):
         status = ProductStatus.objects.create(code="STR-REGULAR", name="STR Regular")
         category = Category.objects.create(code="STR-KNIT", name="STR Knitwear")
         product = Product.objects.create(
@@ -2856,7 +2856,7 @@ class SalesReportRouteTests(TestCase):
             imported_by=self.user,
             is_active=True,
         )
-        MerchandisingMonthlySnapshot.objects.create(
+        snapshot = MerchandisingMonthlySnapshot.objects.create(
             batch=batch,
             sku=sku,
             source_row=1,
@@ -2891,17 +2891,27 @@ class SalesReportRouteTests(TestCase):
             total_net_sales=Decimal("200000"),
         )
 
-        response = self.client.get(reverse("sales:pivot_analysis"), {
+        url = reverse("sales:pivot_analysis")
+        filters = {
             "period_type": "month",
             "period": "2026-08",
             "pivot_row": "product",
             "pivot_column": "month",
-            "metric": "str",
-        })
+        }
+        response = self.client.get(url, {**filters, "metric": ["beginning", "str"]})
 
         pivot = response.context["pivot"]
-        self.assertEqual([item["label"] for item in pivot["metrics"]], ["STR"])
-        self.assertEqual(pivot["grand_total"][0]["value"], Decimal("20"))
+        self.assertEqual([item["label"] for item in pivot["metrics"]], ["Beginning Quantity", "STR"])
+        self.assertEqual([item["value"] for item in pivot["grand_total"]], [Decimal("10"), Decimal("20")])
+        self.assertEqual(pivot["rows"][0]["cells"][0]["values"][0]["value"], Decimal("10"))
+        self.assertEqual(pivot["rows"][0]["total"][0]["value"], Decimal("10"))
+        self.assertEqual(pivot["column_totals"][0]["values"][0]["value"], Decimal("10"))
+
+        snapshot.beginning_qty = Decimal("0")
+        snapshot.save(update_fields=["beginning_qty"])
+        only_beginning = self.client.get(url, {**filters, "metric": "beginning"}).context["pivot"]
+        self.assertEqual(only_beginning["rows"][0]["cells"][0]["values"][0]["value"], Decimal("0"))
+        self.assertEqual(only_beginning["grand_total"][0]["value"], Decimal("0"))
 
     def test_product_performance_cascades_status_category_and_product_options(self):
         fixtures = (

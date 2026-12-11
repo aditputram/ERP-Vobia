@@ -80,6 +80,7 @@ PRODUCT_PERFORMANCE_METRICS = (
     ("gpm_rate", "GPM Rate", "percent"),
     ("aov", "AOV", "money"),
     ("avg_price", "Avg. Selling Price", "money"),
+    ("beginning", "Beginning Quantity", "number"),
     ("str", "STR", "percent"),
 )
 
@@ -1568,7 +1569,7 @@ def _product_performance_pivot(lines, request):
     if not selected_metric_keys:
         selected_metric_keys = ["qty", "gross", "net"]
     selected_metrics = [metric_definitions[key] for key in selected_metric_keys]
-    include_str = "str" in selected_metric_keys
+    include_beginning = "beginning" in selected_metric_keys or "str" in selected_metric_keys
 
     metric_inputs = {
         "qty": {"qty"},
@@ -1582,6 +1583,7 @@ def _product_performance_pivot(lines, request):
         "gpm_rate": {"gpm", "gross"},
         "aov": {"net"},
         "avg_price": {"net", "qty"},
+        "beginning": set(),
         "str": {"qty"},
     }
     required_sums = set().union(*(metric_inputs[key] for key in selected_metric_keys))
@@ -1623,12 +1625,9 @@ def _product_performance_pivot(lines, request):
             measures["gpm"] = Sum("gpm")
         if orders:
             measures["orders"] = Count("order_id", distinct=True)
-        return list(
-            lines.annotate(**annotations)
-            .values(*annotations)
-            .annotate(**measures)
-            .order_by(*annotations)
-        )
+        grouped = lines.annotate(**annotations).values(*annotations)
+        grouped = grouped.annotate(**measures) if measures else grouped.distinct()
+        return list(grouped.order_by(*annotations))
 
     cell_rows = aggregate(row_dimension, column_dimension, orders=include_orders)
     row_keys = list(dict.fromkeys(row["pivot_0"] for row in cell_rows))
@@ -1668,7 +1667,7 @@ def _product_performance_pivot(lines, request):
             orders=Count("order_id", distinct=True)
         )["orders"] or 0
 
-    if include_str:
+    if include_beginning:
         stock_annotations = {
             "pivot_0": dimensions[row_dimension],
             "pivot_1": dimensions[column_dimension],
@@ -1732,7 +1731,7 @@ def _product_performance_pivot(lines, request):
             row["beginning"] = beginning_rows.get(key)
         for key, row in column_total_rows.items():
             row["beginning"] = beginning_columns.get(key)
-        grand_totals["beginning"] = beginning_grand or None
+        grand_totals["beginning"] = beginning_grand if seen_grand else None
 
     def metric_values(row):
         qty = row.get("qty") or 0
@@ -1754,6 +1753,7 @@ def _product_performance_pivot(lines, request):
             "gpm_rate": gpm / gross * 100 if gross else None,
             "aov": net / orders if orders else None,
             "avg_price": net / qty if qty else None,
+            "beginning": beginning,
             "str": Decimal(qty) / beginning * 100 if beginning else None,
         }
         return [

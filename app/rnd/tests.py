@@ -237,13 +237,16 @@ class RndWorkflowTests(TestCase):
         final = Collection.objects.create(code="COL-23", name="Final Collection", status=statuses.FINAL_DEVELOPMENT)
         review = Collection.objects.create(code="COL-24", name="Review Collection", status=statuses.MARKETING_REVIEW)
         approved = Collection.objects.create(code="COL-25", name="Approved Collection", status=statuses.COMMERCIAL_APPROVED)
+        ready = Collection.objects.create(code="COL-26", name="Ready Collection", status=statuses.READY_FOR_DEVELOPMENT)
+        pending = Collection.objects.create(code="COL-27", name="Pending Documents", status=statuses.DOCUMENT_APPROVAL)
         self._product(developing, "RND-DENIM-1")
         self._product(approved, "RND-DENIM-2")
         self.client.force_login(self.rnd_editor)
         listing = reverse("rnd:dashboard")
 
         for tab, expected in (
-            ("all", [approved, review, final, developing, draft]),
+            ("all", [pending, ready, approved, review, final, developing, draft]),
+            ("drafting", [ready, draft]),
             ("development", [final, developing]),
             ("active", [approved]),
         ):

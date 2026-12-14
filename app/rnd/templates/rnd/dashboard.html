@@ -5,7 +5,7 @@
     <div><p class="eyebrow">R&amp;D · PRODUCT DEVELOPMENT</p><h1>Collection R&amp;D</h1><p>Satu Collection adalah satu project. Seluruh Product wajib Final Development sebelum handover ke Marketing.</p></div>
     <a class="primary-button" href="{% url 'rnd:collection_create' %}">Buat Collection</a>
 </header>
-<nav class="rnd-design-tabs" aria-label="Collection R&amp;D">
+<nav class="rnd-design-tabs rnd-collection-tabs" aria-label="Collection R&amp;D">
     {% for key, label in collection_tabs %}
     <a class="{% if key == active_tab %}is-active{% endif %}" href="{% url 'rnd:dashboard' %}?tab={{ key }}{% if search_query %}&amp;q={{ search_query|urlencode }}{% endif %}"{% if key == active_tab %} aria-current="page"{% endif %}>{{ label }}</a>
     {% endfor %}
@@ -28,7 +28,7 @@
             </div>
             <div class="rnd-product-card-copy"><h3>{{ collection.name }}</h3><p>{{ collection.product_count }} Product · {{ collection.final_count }} / {{ collection.product_count }} Final Development</p></div>
             <div class="rnd-product-card-footer"><span>{{ collection.get_status_display }}</span><strong>Buka Collection <span aria-hidden="true">→</span></strong></div>
-        </a>{% empty %}<p class="empty-state rnd-design-empty">{% if search_query %}Tidak ada Collection yang cocok dengan “{{ search_query }}” di tab ini.{% elif active_tab == 'development' %}Belum ada Collection dalam Development.{% elif active_tab == 'active' %}Belum ada Collection aktif.{% else %}Belum ada Collection R&amp;D.{% endif %}</p>{% endfor %}
+        </a>{% empty %}<p class="empty-state rnd-design-empty">{% if search_query %}Tidak ada Collection yang cocok dengan “{{ search_query }}” di tab ini.{% elif active_tab == 'drafting' %}Belum ada Collection berstatus Draft atau Siap Development.{% elif active_tab == 'development' %}Belum ada Collection dalam Development.{% elif active_tab == 'active' %}Belum ada Collection aktif.{% else %}Belum ada Collection R&amp;D.{% endif %}</p>{% endfor %}
     </div>
 </section>
 {% endblock %}

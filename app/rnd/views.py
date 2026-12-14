@@ -194,6 +194,10 @@ def dashboard(request):
     marketing_review_count = collections.filter(status=Collection.Status.MARKETING_REVIEW).count()
     tabs = {
         "all": ("All Collection", collections),
+        "drafting": (
+            "Drafting Collection",
+            collections.filter(status__in=(Collection.Status.DRAFT, Collection.Status.READY_FOR_DEVELOPMENT)),
+        ),
         "development": ("Collection on Development", developing_collections),
         "active": ("Active Collection", collections.filter(status=Collection.Status.COMMERCIAL_APPROVED)),
     }

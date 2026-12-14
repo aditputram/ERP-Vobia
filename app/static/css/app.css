@@ -309,6 +309,9 @@ tbody tr:last-child td { border-bottom: 0; }
 .rnd-design-tabs a { display: grid; min-height: 38px; padding: 0 14px; place-items: center; border-radius: 9px; color: var(--muted); font-size: 10px; font-weight: 850; }
 .rnd-design-tabs a:hover { color: var(--ink); background: white; }
 .rnd-design-tabs a.is-active { color: #1c2503; background: var(--lime); box-shadow: 0 2px 8px rgba(74, 92, 21, .12); }
+.rnd-collection-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); text-align: center; }
+.rnd-collection-tabs a { padding-inline: 6px; }
+@media (max-width: 560px) { .rnd-collection-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .rnd-design-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 13px; }
 .rnd-design-card { position: relative; min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: #fafaf7; transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease; }
 .rnd-design-card:hover { transform: translateY(-3px); border-color: #c6d78e; box-shadow: 0 14px 30px rgba(30,31,25,.08); }

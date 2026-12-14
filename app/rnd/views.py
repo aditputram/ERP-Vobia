@@ -187,11 +187,23 @@ def dashboard(request):
         ),
     )
     collection_count = collections.count()
-    development_count = collections.filter(development_started_at__isnull=False).count()
+    developing_collections = collections.filter(status__in=(
+        Collection.Status.DEVELOPMENT, Collection.Status.FINAL_DEVELOPMENT,
+    ))
+    development_count = developing_collections.count()
     marketing_review_count = collections.filter(status=Collection.Status.MARKETING_REVIEW).count()
+    tabs = {
+        "all": ("All Collection", collections),
+        "development": ("Collection on Development", developing_collections),
+        "active": ("Active Collection", collections.filter(status=Collection.Status.COMMERCIAL_APPROVED)),
+    }
+    active_tab = request.GET.get("tab", "all")
+    if active_tab not in tabs:
+        active_tab = "all"
+
     search_query = request.GET.get("q", "").strip()
     collections = sorted(
-        _search_collections(collections, search_query),
+        _search_collections(tabs[active_tab][1], search_query),
         key=lambda collection: tuple(map(int, findall(r"\d+", collection.code))) or (0,),
         reverse=True,
     )
@@ -200,6 +212,8 @@ def dashboard(request):
         "rnd/dashboard.html",
         {
             "collections": collections,
+            "collection_tabs": [(key, label) for key, (label, _) in tabs.items()],
+            "active_tab": active_tab,
             "search_query": search_query,
             "collection_count": collection_count,
             "development_count": development_count,

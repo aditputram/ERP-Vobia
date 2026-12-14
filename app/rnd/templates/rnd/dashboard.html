@@ -5,6 +5,11 @@
     <div><p class="eyebrow">R&amp;D · PRODUCT DEVELOPMENT</p><h1>Collection R&amp;D</h1><p>Satu Collection adalah satu project. Seluruh Product wajib Final Development sebelum handover ke Marketing.</p></div>
     <a class="primary-button" href="{% url 'rnd:collection_create' %}">Buat Collection</a>
 </header>
+<nav class="rnd-design-tabs" aria-label="Collection R&amp;D">
+    {% for key, label in collection_tabs %}
+    <a class="{% if key == active_tab %}is-active{% endif %}" href="{% url 'rnd:dashboard' %}?tab={{ key }}{% if search_query %}&amp;q={{ search_query|urlencode }}{% endif %}"{% if key == active_tab %} aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+</nav>
 <section class="metric-grid three">
     <article class="metric-card"><span>Total Collection</span><strong>{{ collection_count }}</strong></article>
     <article class="metric-card"><span>Dalam Development</span><strong>{{ development_count }}</strong></article>
@@ -13,7 +18,7 @@
 <section class="panel section-gap">
     <div class="panel-header">
         <div><p class="eyebrow">PROJECT PIPELINE</p><h2>Daftar Collection</h2></div>
-        {% include "rnd/_search_form.html" with search_label="Cari Collection / Product" search_placeholder="Nama atau kode" %}
+        {% include "rnd/_search_form.html" with search_label="Cari Collection / Product" search_placeholder="Nama atau kode" search_tab=active_tab %}
     </div>
     <div class="rnd-product-grid">
         {% for collection in collections %}<a class="rnd-product-card rnd-collection-card" href="{% url 'rnd:collection_detail' collection.id %}{% if collection.matches_product %}?q={{ search_query|urlencode }}{% endif %}">
@@ -23,7 +28,7 @@
             </div>
             <div class="rnd-product-card-copy"><h3>{{ collection.name }}</h3><p>{{ collection.product_count }} Product · {{ collection.final_count }} / {{ collection.product_count }} Final Development</p></div>
             <div class="rnd-product-card-footer"><span>{{ collection.get_status_display }}</span><strong>Buka Collection <span aria-hidden="true">→</span></strong></div>
-        </a>{% empty %}<p class="empty-state rnd-design-empty">{% if search_query %}Tidak ada Collection yang cocok dengan “{{ search_query }}”.{% else %}Belum ada Collection R&amp;D.{% endif %}</p>{% endfor %}
+        </a>{% empty %}<p class="empty-state rnd-design-empty">{% if search_query %}Tidak ada Collection yang cocok dengan “{{ search_query }}” di tab ini.{% elif active_tab == 'development' %}Belum ada Collection dalam Development.{% elif active_tab == 'active' %}Belum ada Collection aktif.{% else %}Belum ada Collection R&amp;D.{% endif %}</p>{% endfor %}
     </div>
 </section>
 {% endblock %}

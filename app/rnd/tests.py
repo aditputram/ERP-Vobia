@@ -230,6 +230,35 @@ class RndWorkflowTests(TestCase):
 
         self.assertEqual(list(response.context["collections"]), [latest, older])
 
+    def test_collection_dashboard_tabs_filter_workflow_status_and_keep_search(self):
+        statuses = Collection.Status
+        draft = Collection.objects.create(code="COL-21", name="Draft Collection", status=statuses.DRAFT)
+        developing = Collection.objects.create(code="COL-22", name="Current Collection", status=statuses.DEVELOPMENT)
+        final = Collection.objects.create(code="COL-23", name="Final Collection", status=statuses.FINAL_DEVELOPMENT)
+        review = Collection.objects.create(code="COL-24", name="Review Collection", status=statuses.MARKETING_REVIEW)
+        approved = Collection.objects.create(code="COL-25", name="Approved Collection", status=statuses.COMMERCIAL_APPROVED)
+        self._product(developing, "RND-DENIM-1")
+        self._product(approved, "RND-DENIM-2")
+        self.client.force_login(self.rnd_editor)
+        listing = reverse("rnd:dashboard")
+
+        for tab, expected in (
+            ("all", [approved, review, final, developing, draft]),
+            ("development", [final, developing]),
+            ("active", [approved]),
+        ):
+            with self.subTest(tab=tab):
+                response = self.client.get(listing, {"tab": tab})
+                self.assertEqual(response.context["collections"], expected)
+                self.assertEqual(response.context["development_count"], 2)
+                self.assertContains(response, f'?tab={tab}" aria-current="page"')
+
+        search = self.client.get(listing, {"tab": "development", "q": "rnd-denim"})
+        self.assertEqual(search.context["collections"], [developing])
+        self.assertContains(search, 'name="tab" value="development"')
+        self.assertContains(search, '?tab=active&amp;q=rnd-denim')
+        self.assertContains(search, f'href="{listing}?tab=development">Reset')
+
     def test_collection_and_development_search_preserve_totals_and_scope(self):
         drafting = Collection.objects.create(code="COL-001", name="Draft Collection")
         active = Collection.objects.create(

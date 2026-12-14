@@ -683,7 +683,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .module-hero-note strong, .module-hero-note small { display: block; }
 .module-hero-note strong { font-size: 11px; }
 .module-hero-note small { margin-top: 4px; color: var(--muted); font-size: 9px; line-height: 1.5; }
-.module-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.module-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .module-card {
     --module-accent: var(--lime);
     position: relative;

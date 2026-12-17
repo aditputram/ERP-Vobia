@@ -12,10 +12,23 @@
 <section class="panel section-gap" id="document-approval">
     <div class="panel-header"><div><p class="eyebrow">DOCUMENT APPROVAL · MOCKUP DEVELOPMENT REQUEST (MDR)</p><h2>Mockup + Technical Drawing + Bill of Material</h2></div><nav class="rnd-revision-selector" aria-label="Pilih revisi dokumen">{% for revision in revision_options %}<a href="{% url 'rnd:product_detail' product.id %}?revision={{ revision.number }}" class="{% if revision.selected %}active{% endif %}"{% if revision.selected %} aria-current="page"{% endif %}>{{ revision.label }}</a>{% endfor %}</nav></div>
     {% if viewer_url %}
-        <div class="rnd-document-preview">
-            <iframe src="{{ viewer_url }}#zoom=67" title="Preview Mockup Development Request {{ product.name }} revisi {{ selected_revision|stringformat:'03d' }}" loading="eager" scrolling="yes" tabindex="0"></iframe>
-        </div>
-        <p class="rnd-document-link"><span>Klik area PDF untuk scroll dan mengatur zoom.</span><a class="secondary-button" href="{{ viewer_url }}" target="_blank">Buka PDF di tab penuh</a></p>
+        <details data-mdr-preview>
+            <summary class="secondary-button">Lihat Preview MDR</summary>
+            <div class="rnd-document-preview">
+                <iframe data-src="{{ viewer_url }}#zoom=67" title="Preview Mockup Development Request {{ product.name }} revisi {{ selected_revision|stringformat:'03d' }}" scrolling="yes" tabindex="0"></iframe>
+            </div>
+            <p class="rnd-document-link">Klik area PDF untuk scroll dan mengatur zoom.</p>
+        </details>
+        <p class="rnd-document-link"><a class="secondary-button" href="{{ viewer_url }}" target="_blank" rel="noopener">Buka PDF di tab penuh</a></p>
+        <script>
+        (() => {
+            const preview = document.querySelector('[data-mdr-preview]');
+            const frame = preview.querySelector('iframe');
+            preview.addEventListener('toggle', () => {
+                if (preview.open && !frame.hasAttribute('src')) frame.src = frame.dataset.src;
+            });
+        })();
+        </script>
     {% endif %}
     {% if not selected_is_current %}
         <p class="rnd-revision-meta"><strong>Revisi {{ selected_revision|stringformat:"03d" }} · {{ selected_revision_record.get_status_display }}</strong><span>Submitted {{ selected_revision_record.submitted_at|date:"d M Y H:i" }}{% if selected_revision_record.submitted_by %} oleh {{ selected_revision_record.submitted_by.get_full_name|default:selected_revision_record.submitted_by.username }}{% endif %}.</span>{% if selected_revision_record.approved_at %}<span>Approved {{ selected_revision_record.approved_at|date:"d M Y H:i" }}{% if selected_revision_record.approved_by %} oleh {{ selected_revision_record.approved_by.get_full_name|default:selected_revision_record.approved_by.username }}{% endif %}.</span>{% endif %}{% if selected_revision_record.revision_target %}<span><strong>Target revisi:</strong> {{ selected_revision_record.get_revision_target_display }}</span>{% endif %}{% if selected_revision_record.revision_note %}<span><strong>Notes revisi:</strong> {{ selected_revision_record.revision_note }}</span>{% endif %}</p>

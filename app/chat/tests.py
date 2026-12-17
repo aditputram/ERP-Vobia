@@ -195,7 +195,13 @@ class ChatTests(TestCase):
 
         self.assertEqual(unread_chat(request)["chat_unread_count"], 1)
         self.client.force_login(self.marketing)
-        live_status = self.client.get(reverse("dashboard:live_status")).json()
+        status_url = reverse("dashboard:live_status")
+        status_response = self.client.get(status_url, HTTP_ACCEPT_ENCODING="gzip")
+        live_status = self.client.get(status_url).json()
+        unchanged = self.client.get(status_url, HTTP_IF_NONE_MATCH=status_response["ETag"])
+        self.assertEqual(unchanged.status_code, 304)
+        self.assertEqual(unchanged.content, b"")
+        self.assertIn("no-store", unchanged["Cache-Control"])
         self.assertEqual(live_status["chat_unread_count"], 1)
         self.assertEqual(len(live_status["chat_notifications"]), 1)
         self.assertEqual(
@@ -212,6 +218,10 @@ class ChatTests(TestCase):
         self.client.get(reverse("chat:thread", args=[thread.id]))
         self.assertTrue(ChatReadState.objects.filter(thread=thread, user=self.marketing).exists())
         self.assertEqual(unread_chat(request)["chat_unread_count"], 0)
+        changed = self.client.get(status_url, HTTP_IF_NONE_MATCH=status_response["ETag"])
+        self.assertEqual(changed.status_code, 200)
+        self.assertNotEqual(changed["ETag"], status_response["ETag"])
+        self.assertEqual(changed.json()["chat_unread_count"], 0)
 
     def test_space_page_has_three_second_in_app_toasts(self):
         self.client.force_login(self.rnd)

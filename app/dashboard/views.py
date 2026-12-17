@@ -1,9 +1,12 @@
+from hashlib import sha256
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.cache import get_conditional_response
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
@@ -182,7 +185,7 @@ def live_status(request):
         }
         for item in notification_context["rnd_approval_items"]
     ]
-    return JsonResponse(
+    response = JsonResponse(
         {
             "chat_unread_count": chat_count,
             "chat_notifications": chat_notifications,
@@ -192,6 +195,9 @@ def live_status(request):
             "rnd_approvals": approvals,
         }
     )
+    etag = f'W/"{sha256(response.content).hexdigest()}"'
+    response["ETag"] = etag
+    return get_conditional_response(request, etag=etag, response=response)
 
 
 @login_required

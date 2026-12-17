@@ -168,13 +168,17 @@
         });
     };
     let fetching = false;
+    let statusEtag = "";
     const refreshStatus = async () => {
         if (fetching || document.hidden) return;
         fetching = true;
         try {
-            const response = await fetch(open.dataset.liveStatusUrl, {headers: {'X-Requested-With': 'XMLHttpRequest'}});
+            const headers = {'X-Requested-With': 'XMLHttpRequest'};
+            if (statusEtag) headers['If-None-Match'] = statusEtag;
+            const response = await fetch(open.dataset.liveStatusUrl, {headers});
             if (!response.ok) return;
             const data = await response.json();
+            statusEtag = response.headers.get('ETag') || '';
             const previousChat = Number(open.dataset.chatUnread || 0);
             const previousRnd = Number(notificationOpen?.dataset.rndUnread || 0);
             updateBadge(data.chat_unread_count);

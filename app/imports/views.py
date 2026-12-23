@@ -11,6 +11,7 @@ from django.core.paginator import Paginator
 from django.db import transaction
 from django.http import HttpResponse, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
@@ -30,6 +31,7 @@ from .services.master_commit import approve_master_import, cancel_master_import
 from .services.sales_commit import approve_sales_import
 from .services.sales_parser import parse_sales_batch
 from .services.storage import DuplicateRawFile, create_master_import, create_sales_import
+from .services.website_sales import WEBSITE_TEMPLATE_HEADERS
 from sales.services.requirements import import_requirements, summarize_import_requirements
 from inventory.models import FIFOOpeningImportBatch
 
@@ -313,10 +315,42 @@ def sales_import_upload(request):
                     messages.warning(request, "File diparsing tetapi memiliki blocking issue.")
                 return redirect("imports:sales_detail", batch_id=batch.id)
     elif request.method == "GET":
-        form = SalesImportUploadForm()
+        source = request.GET.get("source")
+        form = SalesImportUploadForm(initial={"source": source})
     else:
         return HttpResponseNotAllowed(["GET", "POST"])
     return render(request, "imports/sales/upload.html", {"form": form})
+
+
+@login_required
+def sales_website_template(request):
+    if request.method != "GET":
+        return HttpResponseNotAllowed(["GET"])
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Website"
+    sheet.append(WEBSITE_TEMPLATE_HEADERS)
+    sheet.freeze_panes = "A2"
+    for cell in sheet[1]:
+        width = max(18, len(str(cell.value)) + 4)
+        sheet.column_dimensions[cell.column_letter].width = width
+    for column in ("A", "C", "H", "I"):
+        sheet.column_dimensions[column].number_format = "@"
+    output = BytesIO()
+    workbook.save(output)
+    workbook.close()
+    response = HttpResponse(
+        output.getvalue(),
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    response["Content-Disposition"] = 'attachment; filename="template-transaksi-website.xlsx"'
+    return response
+
+
+@login_required
+def sales_website_upload_redirect(request):
+    url = reverse("imports:sales_upload")
+    return redirect(f"{url}?source={SalesImportBatch.Source.WEBSITE}")
 
 
 @login_required
@@ -364,11 +398,13 @@ def sales_import_approve(request, batch_id):
             "Commit belum berhasil dan seluruh perubahan sudah dibatalkan. Tim teknis dapat mengecek error ID batch ini.",
         )
     else:
-        messages.success(
-            request,
+        summary = (
             f"Sales committed: {counts['orders_created']} order baru, "
-            f"{counts['lines_created']} line baru, {counts['status_updates']} status berubah.",
+            f"{counts['lines_created']} line baru, {counts['status_updates']} status berubah."
         )
+        if counts.get("website_manual_rows_skipped"):
+            summary += f" {counts['website_manual_rows_skipped']} baris baru ditemukan di input manual dan dilewati."
+        messages.success(request, summary)
     return redirect("imports:sales_detail", batch_id=batch.id)
 
 

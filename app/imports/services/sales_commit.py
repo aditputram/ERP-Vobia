@@ -12,6 +12,12 @@ from inventory.models import FIFOOpeningImportBatch, InventoryMovement
 from sales.models import SalesOrder, SalesOrderLine, SalesStatusHistory
 
 from ..models import SalesImportBatch, StagedSalesRow
+from .website_sales import (
+    save_website_order_references,
+    website_matching_orders,
+    website_orders_by_reference,
+    website_reference_keys,
+)
 
 
 MONEY_2 = Decimal("0.01")
@@ -82,10 +88,13 @@ def approve_sales_import(batch_id, actor):
     if not batch.can_approve or batch.issues.filter(is_blocking=True).exists():
         raise ValidationError("Batch Sales belum siap atau masih memiliki blocking issue.")
 
+    is_website = batch.source == SalesImportBatch.Source.WEBSITE
     staged_rows = list(
-        batch.staged_rows.exclude(
-            proposed_action=StagedSalesRow.ProposedAction.OUT_OF_SCOPE
-        ).select_related("sku", "existing_line__order", "existing_line__sku").order_by("row_number")
+        batch.staged_rows.exclude(proposed_action__in=(
+            StagedSalesRow.ProposedAction.OUT_OF_SCOPE,
+            StagedSalesRow.ProposedAction.EXISTING_MANUAL,
+            StagedSalesRow.ProposedAction.UNPAID,
+        )).select_related("sku", "existing_line__order", "existing_line__sku").order_by("row_number")
     )
     order_groups = {}
     for row in staged_rows:
@@ -105,12 +114,30 @@ def approve_sales_import(batch_id, actor):
     }
     inventory_lines = {}
 
+    website_group_references = {
+        number: website_reference_keys([
+            number, *(reference for row in rows for reference in row.selected_source_data["website_references"]),
+        ])
+        for number, rows in order_groups.items()
+    } if is_website else {}
+    website_matches = website_orders_by_reference(set().union(*website_group_references.values()), lock=True)
     for order_number, rows in order_groups.items():
         representative = rows[0]
-        existing_order = SalesOrder.objects.select_for_update().filter(
-            source=batch.source,
-            order_number=order_number,
-        ).first()
+        if is_website:
+            matches = website_matching_orders(website_matches, website_group_references[order_number])
+            if any(order.import_origin == SalesOrder.ImportOrigin.MANUAL for order in matches.values()):
+                counts["website_manual_rows_skipped"] = counts.get("website_manual_rows_skipped", 0) + len(rows)
+                continue
+            if len(matches) > 1:
+                raise ValidationError(f"Order Website {order_number} punya beberapa kecocokan. Cek ulang batch.")
+            existing_order = next(iter(matches.values()), None)
+            if existing_order and existing_order.order_number != order_number:
+                raise ValidationError(f"Referensi order Website {order_number} berubah. Cek ulang batch.")
+        else:
+            existing_order = SalesOrder.objects.select_for_update().filter(
+                source=batch.source,
+                order_number=order_number,
+            ).first()
         existing_lines = {
             line.sku_code_snapshot: line
             for line in SalesOrderLine.objects.select_for_update(of=("self",))
@@ -215,7 +242,7 @@ def approve_sales_import(batch_id, actor):
         if order_created:
             initial = _status_summary(active_rows)
             order = SalesOrder.objects.create(
-                source=batch.source,
+                source=SalesOrder.Source.OTHER if is_website else batch.source,
                 source_label=batch.source,
                 order_number=order_number,
                 order_datetime=representative.order_datetime,
@@ -250,6 +277,8 @@ def approve_sales_import(batch_id, actor):
             order.latest_batch_id = batch.id
             order.save(update_fields=["source_label", "shipped_datetime", "latest_batch_id", "updated_at"])
 
+        if is_website:
+            save_website_order_references(order, website_group_references[order_number])
         if order_created:
             became_shipped = bool(order.shipped_datetime)
 
@@ -270,7 +299,7 @@ def approve_sales_import(batch_id, actor):
                 )
                 if not changed:
                     counts["unchanged"] += 1
-                    if line.is_counted and (order.shipped_datetime or line.is_final):
+                    if line.is_counted and (order.shipped_datetime or line.is_final or (is_website and line.current_status.casefold() == "shipped")):
                         inventory_lines[line.id] = line
                     continue
                 before_line_status = {
@@ -311,7 +340,7 @@ def approve_sales_import(batch_id, actor):
                         "import_batch_id": str(batch.id),
                     },
                 )
-                if line.is_counted and (order.shipped_datetime or line.is_final):
+                if line.is_counted and (order.shipped_datetime or line.is_final or (is_website and line.current_status.casefold() == "shipped")):
                     inventory_lines[line.id] = line
                 continue
             if row.is_pure_cancelled:
@@ -424,7 +453,9 @@ def approve_sales_import(batch_id, actor):
     )
     fifo_replay_skus = {}
     for line in inventory_lines.values():
-        if not (line.order.shipped_datetime or line.is_final):
+        if not (
+            line.order.shipped_datetime or line.is_final or (is_website and line.current_status.casefold() == "shipped")
+        ):
             continue
         was_posted = line.id in posted_line_ids
         if not was_posted:

@@ -28,15 +28,16 @@ class MasterImportUploadForm(forms.Form):
 
 class SalesImportUploadForm(forms.Form):
     source = forms.ChoiceField(
-        label="Marketplace",
+        label="Source",
         choices=(
             (SalesImportBatch.Source.SHOPEE, "Shopee"),
             (SalesImportBatch.Source.TIKTOK, "TikTok"),
+            (SalesImportBatch.Source.WEBSITE, "Website"),
         ),
     )
     file = forms.FileField(
         label="File transaksi mentah",
-        help_text="Gunakan file export asli Shopee atau TikTok dalam format .xlsx/.csv.",
+        help_text="Gunakan file transaksi Shopee, TikTok, atau Website dalam format .xlsx/.csv.",
         widget=forms.ClearableFileInput(attrs={"accept": ".xlsx,.csv"}),
     )
 

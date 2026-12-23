@@ -86,11 +86,11 @@ def create_master_import(uploaded_file, actor):
 def create_sales_import(uploaded_file, source, actor):
     extension = Path(uploaded_file.name).suffix.lower().lstrip(".")
     checksum = _checksum(uploaded_file)
-    dataset_type = (
-        RawFile.DatasetType.SALES_SHOPEE
-        if source == SalesImportBatch.Source.SHOPEE
-        else RawFile.DatasetType.SALES_TIKTOK
-    )
+    dataset_type = {
+        SalesImportBatch.Source.SHOPEE: RawFile.DatasetType.SALES_SHOPEE,
+        SalesImportBatch.Source.TIKTOK: RawFile.DatasetType.SALES_TIKTOK,
+        SalesImportBatch.Source.WEBSITE: RawFile.DatasetType.SALES_WEBSITE,
+    }[source]
     duplicate = RawFile.objects.filter(
         dataset_type=dataset_type,
         checksum_sha256=checksum,

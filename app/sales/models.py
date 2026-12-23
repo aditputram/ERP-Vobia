@@ -63,6 +63,11 @@ class SalesOrder(models.Model):
         return self.source_label or self.source
 
 
+class WebsiteOrderReference(models.Model):
+    reference = models.CharField(max_length=160, unique=True)
+    order = models.ForeignKey(SalesOrder, on_delete=models.CASCADE, related_name="website_references")
+
+
 class SalesOrderLine(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     order = models.ForeignKey(SalesOrder, on_delete=models.PROTECT, related_name="lines")

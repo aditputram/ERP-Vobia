@@ -56,6 +56,8 @@ MODULE_TABS = {
             (
                 "imports:sales_list",
                 "imports:sales_upload",
+                "imports:sales_website_template",
+                "imports:sales_website_upload_redirect",
                 "imports:sales_detail",
                 "imports:sales_reparse",
                 "imports:sales_approve",

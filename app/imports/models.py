@@ -12,6 +12,7 @@ class RawFile(models.Model):
         PO_WIP = "PO_WIP", "PO WIP Migration"
         SALES_SHOPEE = "SALES_SHOPEE", "Sales Shopee"
         SALES_TIKTOK = "SALES_TIKTOK", "Sales TikTok"
+        SALES_WEBSITE = "SALES_WEBSITE", "Sales Website"
         SALES_HISTORICAL = "SALES_HISTORICAL", "Sales Historical"
         TRAFFIC_SHOPEE = "TRAFFIC_SHOPEE", "Traffic Shopee"
         TRAFFIC_TIKTOK = "TRAFFIC_TIKTOK", "Traffic TikTok"
@@ -190,6 +191,7 @@ class SalesImportBatch(models.Model):
     class Source(models.TextChoices):
         SHOPEE = "Shopee", "Shopee"
         TIKTOK = "Tiktok", "TikTok"
+        WEBSITE = "Website", "Website"
         CANONICAL = "Canonical", "Canonical Vobia Sales"
 
     class Status(models.TextChoices):
@@ -255,6 +257,8 @@ class StagedSalesRow(models.Model):
         UNCHANGED = "UNCHANGED", "Unchanged"
         PURE_CANCEL = "PURE_CANCEL", "Pure cancellation"
         OUT_OF_SCOPE = "OUT_OF_SCOPE", "Before cutover"
+        EXISTING_MANUAL = "EXISTING_MANUAL", "Sudah diinput manual"
+        UNPAID = "UNPAID", "Belum dibayar"
         BLOCKED = "BLOCKED", "Blocked"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

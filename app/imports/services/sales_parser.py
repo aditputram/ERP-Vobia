@@ -1,8 +1,9 @@
 import csv
+import json
 import math
 from collections import Counter, defaultdict
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 
 from django.conf import settings
@@ -14,6 +15,14 @@ from master_data.models import MarketplaceSKUMapping, SKU
 from sales.models import SalesOrder, SalesOrderLine
 
 from ..models import SalesImportBatch, SalesImportIssue, StagedSalesRow
+from .website_sales import (
+    VOBIA_WEBSITE_STORES,
+    is_jubelio_product_report,
+    is_website_source,
+    website_matching_orders,
+    website_orders_by_reference,
+    website_reference_keys,
+)
 
 
 PARSER_VERSION = "sales-v10"
@@ -36,6 +45,21 @@ HEADER_ALIASES = {
         "net_unit_price": ("Harga Setelah Diskon",),
         "created_time": ("Waktu Pesanan Dibuat",),
         "shipped_time": ("Waktu Pengiriman Diatur",),
+    },
+    "Website": {
+        "order_number": ("No. Pesanan", "No Pesanan", "Nomor Pesanan", "Order Number", "Order ID", "Sales Order No"),
+        "status": ("Status Pesanan", "Order Status", "Status"),
+        "sku": ("SKU", "Kode SKU", "Kode Barang", "Item Code"),
+        "quantity": ("Qty", "Kuantitas", "Quantity", "Jumlah"),
+        "net_unit_price": ("Harga Net per Unit", "Net Unit Price", "Harga Setelah Diskon per Unit"),
+        "net_line_total": ("Total Net Produk", "Total Harga Produk Setelah Diskon", "Net Line Total", "Net Product Total"),
+        "created_time": ("Tanggal Pesanan", "Tgl. Pesanan", "Order Time", "Order Date", "Tanggal Transaksi", "Tanggal"),
+        "shipped_time": ("Tanggal Kirim", "Waktu Pengiriman", "Shipped Time", "Shipped Date"),
+        "invoice": ("No. Faktur", "No. Invoice", "No Invoice", "Nomor Faktur", "Invoice No", "Invoice Number"),
+        "reference": ("No. Referensi", "Nomor Referensi", "Ref No", "Reference Number"),
+        "channel": ("Sumber", "Channel", "Source", "Sales Channel", "Channel Name"),
+        "store": ("Toko", "Store", "Store Name", "Nama Toko"),
+        "payment": ("Status Pembayaran", "Payment Status", "Payment Confirmed", "Is Paid"),
     },
     "Tiktok": {
         "order_number": ("Order ID",),
@@ -126,12 +150,23 @@ def _datetime(value):
 def _resolve_headers(headers, source):
     resolved = {}
     missing = []
+    is_website = source == SalesImportBatch.Source.WEBSITE
+    available = (
+        {" ".join(header.casefold().split()): header for header in headers}
+        if is_website else {header: header for header in headers}
+    )
+    optional = {"net_unit_price", "net_line_total", "shipped_time", "invoice", "reference", "channel", "store", "payment"}
     for logical_name, aliases in HEADER_ALIASES[source].items():
-        match = next((alias for alias in aliases if alias in headers), None)
+        keys = (alias.casefold() for alias in aliases) if is_website else iter(aliases)
+        match = next((available[key] for key in keys if key in available), None)
         if match:
             resolved[logical_name] = match
-        else:
+        elif not is_website or logical_name not in optional:
             missing.append(" / ".join(aliases))
+    if is_website and is_jubelio_product_report(headers):
+        resolved["net_line_total"] = available["amount"]
+    if is_website and not {"net_unit_price", "net_line_total"}.intersection(resolved):
+        missing.append("Harga Net per Unit / Total Net Produk")
     return resolved, missing
 
 
@@ -157,7 +192,7 @@ def _merge_same_sku_rows(source_rows, resolved, source):
                 unit_financials = (original_price, seller_discount / quantity)
             else:
                 seller_discount = None
-                unit_financials = (_decimal(raw.get(resolved["net_unit_price"])),)
+                unit_financials = (_decimal(raw.get(resolved.get("net_unit_price"))),)
         except (InvalidOperation, ValueError, ZeroDivisionError):
             merged_rows.append((row_number, raw))
             continue
@@ -172,7 +207,7 @@ def _merge_same_sku_rows(source_rows, resolved, source):
             product_identity,
             _text(raw.get(resolved["status"])),
             _text(raw.get(resolved["created_time"])),
-            _text(raw.get(resolved["shipped_time"])),
+            _text(raw.get(resolved.get("shipped_time"))),
             _raw_text(raw, SHOPEE_CANCEL_REASON_HEADERS),
             _raw_text(raw, SHOPEE_RETURN_STATUS_HEADERS + TIKTOK_RETURN_STATUS_HEADERS),
             unit_financials,
@@ -282,6 +317,11 @@ def _normalize_status(
         if lowered == "selesai":
             return "Selesai", True, False
         return status, False, False
+    if source == SalesImportBatch.Source.WEBSITE:
+        if lowered in {"completed", "complete", "delivered", "selesai"}:
+            return "Selesai", True, False
+        if lowered in {"returned", "return", "retur"}:
+            return "Retur", True, False
     tiktok_return_status = return_status.casefold()
     if (
         source == SalesImportBatch.Source.TIKTOK
@@ -342,7 +382,13 @@ def parse_sales_batch(batch):
             severity=SalesImportIssue.Severity.ERROR,
             code="MISSING_SOURCE_HEADERS",
             field_name="header",
-            message="Header wajib tidak ditemukan: " + ", ".join(missing_headers),
+            message=(
+                "Ekspor daftar pesanan Jubelio hanya berisi ringkasan order. "
+                "Gunakan detail per SKU dan harga produk, atau salin ke Template Website."
+                if batch.source == SalesImportBatch.Source.WEBSITE
+                and {"Nomor", "Tgl.Pesanan", "Nama Toko", "Nilai"}.issubset(headers)
+                else "Header wajib tidak ditemukan: " + ", ".join(missing_headers)
+            ),
             is_blocking=True,
         )
         batch.status = SalesImportBatch.Status.BLOCKED
@@ -367,7 +413,64 @@ def parse_sales_batch(batch):
         batch.save()
         return batch
 
-    source_rows, merged_same_sku_rows = _merge_same_sku_rows(source_rows, resolved, batch.source)
+    is_website = batch.source == SalesImportBatch.Source.WEBSITE
+    website_references = {}
+    website_matches = {}
+    jubelio_report = is_website and is_jubelio_product_report(headers)
+    outside_website_rows = 0
+    if is_website:
+        website_rows = []
+        for row_number, raw in source_rows:
+            channel = _text(raw.get(resolved.get("channel")))
+            store = _text(raw.get(resolved.get("store")))
+            native_website = is_website_source(channel) and store.casefold() in VOBIA_WEBSITE_STORES
+            other_source = (
+                not native_website if jubelio_report else (
+                    (channel and not is_website_source(channel))
+                    or (not channel and store and not is_website_source(store))
+                )
+            )
+            if other_source:
+                outside_website_rows += 1
+                continue
+            keys = website_reference_keys([
+                raw[resolved["order_number"]], raw.get(resolved.get("invoice")),
+                raw.get(resolved.get("reference")),
+            ])
+            if raw.get("Order References"):
+                try:
+                    old_references = json.loads(raw["Order References"])
+                except (TypeError, ValueError):
+                    old_references = []
+                if isinstance(old_references, list):
+                    keys.update(website_reference_keys(old_references))
+            website_references[row_number] = keys
+            website_rows.append((row_number, raw))
+        source_rows = website_rows
+        if not source_rows:
+            SalesImportIssue.objects.create(
+                batch=batch, severity=SalesImportIssue.Severity.ERROR,
+                code="NO_WEBSITE_ROWS", field_name="source",
+                message="File tidak berisi transaksi Website. Periksa sumber atau pakai Template Website.",
+                is_blocking=True,
+            )
+            batch.status = SalesImportBatch.Status.BLOCKED
+            batch.total_rows = source_row_count
+            batch.blocking_issue_count = 1
+            batch.quality_summary = {"website_outside_source_rows": outside_website_rows}
+            batch.previewed_at = timezone.now()
+            batch.save()
+            return batch
+        website_matches = website_orders_by_reference(
+            set().union(*website_references.values())
+        )
+        for row_number, raw in source_rows:
+            matches = website_matching_orders(website_matches, website_references[row_number])
+            if len(matches) == 1:
+                raw[resolved["order_number"]] = next(iter(matches.values())).order_number
+        merged_same_sku_rows = 0
+    else:
+        source_rows, merged_same_sku_rows = _merge_same_sku_rows(source_rows, resolved, batch.source)
 
     marketplace_sku_mappings = {}
     if batch.source == SalesImportBatch.Source.TIKTOK:
@@ -389,10 +492,14 @@ def parse_sales_batch(batch):
         for item in SKU.objects.select_related("product_variant__product").filter(sku__in=sku_values)
     }
     order_numbers = [_text(row.get(resolved["order_number"])) for _, row in source_rows]
+    sales_scope = (
+        {"source": SalesOrder.Source.OTHER, "source_label__iexact": "Website"}
+        if is_website else {"source": batch.source}
+    )
     existing_lines = {
         (line.order.order_number, line.sku_code_snapshot): line
         for line in SalesOrderLine.objects.select_related("order", "sku").filter(
-            order__source=batch.source,
+            **{f"order__{key}": value for key, value in sales_scope.items()},
             order__order_number__in=order_numbers,
             sku_code_snapshot__in=sku_values,
         )
@@ -400,7 +507,7 @@ def parse_sales_batch(batch):
     historical_orders = {
         order.order_number: order
         for order in SalesOrder.objects.filter(
-            source=batch.source,
+            **sales_scope,
             order_number__in=order_numbers,
             import_origin=SalesOrder.ImportOrigin.HISTORICAL,
             order_date__lt=SALES_CUTOVER_DATE,
@@ -433,6 +540,9 @@ def parse_sales_batch(batch):
         sku_mapping = marketplace_sku_mappings.get(marketplace_sku_id)
         resolved_from_mapping = not source_seller_sku and sku_mapping is not None
         sku_text = sku_mapping.sku.sku if resolved_from_mapping else source_seller_sku
+        references = website_references.get(row_number, set())
+        matches = website_matching_orders(website_matches, references)
+        manual_match = any(order.import_origin == SalesOrder.ImportOrigin.MANUAL for order in matches.values())
         row_issues = []
         quantity = None
         net_unit_price = None
@@ -448,14 +558,27 @@ def parse_sales_batch(batch):
         except ValueError as exc:
             row_issues.append(("ERROR", "INVALID_ORDER_DATETIME", "created_time", str(exc), True))
         try:
-            shipped_datetime = _datetime(raw.get(resolved["shipped_time"]))
+            shipped_datetime = _datetime(raw.get(resolved.get("shipped_time")))
         except ValueError as exc:
             row_issues.append(("ERROR", "INVALID_SHIPPED_DATETIME", "shipped_time", str(exc), True))
 
-        if batch.source == SalesImportBatch.Source.SHOPEE:
+        if batch.source != SalesImportBatch.Source.TIKTOK:
             try:
-                net_unit_price = _decimal(raw.get(resolved["net_unit_price"]))
+                if is_website:
+                    value = raw.get(resolved.get("net_unit_price"))
+                    net_unit_price = _decimal(value)
+                    if net_unit_price is None and quantity and quantity > 0:
+                        total = _decimal(raw.get(resolved.get("net_line_total")))
+                        if total is not None:
+                            net_unit_price = total / quantity
+                    if net_unit_price is not None:
+                        if not net_unit_price.is_finite() or abs(net_unit_price) >= 10**14:
+                            raise InvalidOperation
+                        net_unit_price = net_unit_price.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+                else:
+                    net_unit_price = _decimal(raw.get(resolved["net_unit_price"]))
             except (InvalidOperation, ValueError):
+                net_unit_price = None
                 row_issues.append(("ERROR", "INVALID_NET_PRICE", "net_unit_price", "Harga Setelah Diskon tidak valid.", True))
         else:
             try:
@@ -477,9 +600,32 @@ def parse_sales_batch(batch):
             order_datetime
             and timezone.localtime(order_datetime).date() < SALES_CUTOVER_DATE
         )
-        historical_order = historical_orders.get(order_number) if is_pre_cutover else None
+        payment_status = _text(raw.get(resolved.get("payment"))).casefold()
+        website_paid = (
+            payment_status in {"yes", "true", "1", "paid", "lunas", "sudah lunas", "sudah dibayar"}
+            or (not payment_status and (
+                source_status.casefold() in {"paid", "lunas", "sudah dibayar"}
+                or normalized_status in {"Selesai", "Retur"}
+                or (
+                    jubelio_report and source_status.casefold() in {"processing", "shipped"}
+                    and _text(raw.get(resolved.get("invoice"))) not in {"", "-"}
+                )
+            ))
+        )
+        website_unpaid = is_website and not website_paid and not is_pure_cancelled and bool(source_status)
+        website_excluded = manual_match or website_unpaid or (
+            is_website and (is_pre_cutover or (is_pure_cancelled and not matches))
+        )
+        if is_website and not website_excluded:
+            if raw.get("Source Issue"):
+                row_issues.append(("ERROR", "JUBELIO_ORDER_DETAIL", "order", raw["Source Issue"], True))
+            if len(matches) > 1:
+                row_issues.append(("ERROR", "WEBSITE_ORDER_AMBIGUOUS", "order", "Nomor pesanan cocok dengan beberapa transaksi Website.", True))
+            if not order_datetime or (quantity and net_unit_price is None):
+                row_issues.append(("ERROR", "INCOMPLETE_WEBSITE_ORDER", "order", "Tanggal atau harga pesanan Website belum lengkap.", True))
+        historical_order = historical_orders.get(order_number) if is_pre_cutover and not is_website else None
         historical_status_audit = historical_order is not None
-        historical_backfill = is_pre_cutover and historical_order is None
+        historical_backfill = is_pre_cutover and historical_order is None and not is_website
         historical_status_update_allowed = historical_status_audit
         if historical_status_audit:
             # Financial fields from pre-cutover raw exports never rewrite the
@@ -562,7 +708,7 @@ def parse_sales_batch(batch):
         retail_price_special_case = False
         cogs_snapshot = None
 
-        if not historical_status_audit:
+        if not historical_status_audit and not website_excluded:
             for field_name, value in {
                 "order_number": order_number,
                 "status": source_status,
@@ -635,7 +781,7 @@ def parse_sales_batch(batch):
             "sku_resolution": "marketplace_sku_mapping" if resolved_from_mapping else "seller_sku",
             "quantity": _text(raw.get(resolved["quantity"])),
             "created_time": _text(raw.get(resolved["created_time"])),
-            "shipped_time": _text(raw.get(resolved["shipped_time"])),
+            "shipped_time": _text(raw.get(resolved.get("shipped_time"))),
             "cancellation_reason": cancellation_reason,
             "return_status": return_status,
             "import_scope": "before_cutover" if is_pre_cutover else "in_scope",
@@ -648,12 +794,20 @@ def parse_sales_batch(batch):
             "master_retail_price": str(master_retail_snapshot) if master_retail_snapshot is not None else "",
             "source_row_numbers": raw.get("_source_row_numbers", [row_number]),
         }
+        if is_website:
+            selected_data.update({
+                "website_references": sorted(references),
+                "jubelio_order_id": raw.get("Jubelio Order ID", ""),
+                "website_payment_confirmed": website_paid,
+                "website_manual_match": manual_match,
+                "website_unpaid": website_unpaid,
+            })
         staged = StagedSalesRow.objects.create(
             batch=batch,
             row_number=row_number,
             order_number=order_number,
             source_label=batch.source,
-            source_group="Marketplace",
+            source_group="Other" if is_website else "Marketplace",
             source_status=source_status,
             normalized_status=normalized_status,
             is_final=is_final,
@@ -675,9 +829,10 @@ def parse_sales_batch(batch):
             selected_source_data=selected_data,
         )
         staged_rows.append(staged)
-        pending_issues.extend((staged, *issue) for issue in row_issues)
+        if not website_excluded:
+            pending_issues.extend((staged, *issue) for issue in row_issues)
 
-        if existing_line and not is_pure_cancelled and not historical_status_audit:
+        if existing_line and not is_pure_cancelled and not historical_status_audit and not website_excluded:
             financial_changed = any(
                 (
                     quantity != existing_line.quantity,
@@ -696,7 +851,15 @@ def parse_sales_batch(batch):
                     )
                 )
 
-    in_scope_rows = staged_rows
+    in_scope_rows = [
+        row for row in staged_rows if not (
+            is_website and (
+                row.selected_source_data["website_manual_match"]
+                or row.selected_source_data["website_unpaid"]
+                or row.selected_source_data["import_scope"] == "before_cutover"
+            )
+        )
+    ]
     key_counts = Counter(row.business_key for row in in_scope_rows)
     duplicate_keys = {key for key, count in key_counts.items() if count > 1}
     for row in in_scope_rows:
@@ -706,10 +869,29 @@ def parse_sales_batch(batch):
             )
 
     by_order = defaultdict(list)
+    orders_by_reference = defaultdict(set)
     for row in in_scope_rows:
         by_order[row.order_number].append(row)
+        for reference in row.selected_source_data.get("website_references", ()):
+            orders_by_reference[reference].add(row.order_number)
+    ambiguous_order_numbers = set().union(*(
+        order_numbers for order_numbers in orders_by_reference.values() if len(order_numbers) > 1
+    ))
     for order_number, order_rows in by_order.items():
+        if order_number in ambiguous_order_numbers:
+            for row in order_rows:
+                pending_issues.append((
+                    row, "ERROR", "WEBSITE_REFERENCE_CONFLICT", "order",
+                    f"Order {order_number} berbagi nomor referensi dengan order lain di file.", True,
+                ))
         datetimes = {row.order_datetime for row in order_rows}
+        source_orders = {row.selected_source_data.get("jubelio_order_id") for row in order_rows}
+        if is_website and len(source_orders) > 1:
+            for row in order_rows:
+                pending_issues.append((
+                    row, "ERROR", "WEBSITE_ORDER_ID_CONFLICT", "order",
+                    f"Nomor {order_number} dipakai oleh lebih dari satu order Jubelio.", True,
+                ))
         if len(datetimes) > 1:
             for row in order_rows:
                 pending_issues.append(
@@ -731,6 +913,12 @@ def parse_sales_batch(batch):
     for row in staged_rows:
         if row.id in blocked_ids:
             action = StagedSalesRow.ProposedAction.BLOCKED
+        elif row.selected_source_data.get("website_manual_match"):
+            action = StagedSalesRow.ProposedAction.EXISTING_MANUAL
+        elif row.selected_source_data.get("website_unpaid"):
+            action = StagedSalesRow.ProposedAction.UNPAID
+        elif is_website and row.selected_source_data["import_scope"] == "before_cutover":
+            action = StagedSalesRow.ProposedAction.OUT_OF_SCOPE
         elif (
             row.selected_source_data.get("historical_status_audit")
             and not row.selected_source_data.get("historical_status_update_allowed", True)
@@ -782,5 +970,11 @@ def parse_sales_batch(batch):
         "historical_sales_out_recording": True,
         "historical_fifo_posting": False,
     }
+    if is_website:
+        batch.quality_summary.update({
+            "website_manual_rows": action_counts[StagedSalesRow.ProposedAction.EXISTING_MANUAL],
+            "website_unpaid_rows": action_counts[StagedSalesRow.ProposedAction.UNPAID],
+            "website_outside_source_rows": outside_website_rows,
+        })
     batch.save()
     return batch

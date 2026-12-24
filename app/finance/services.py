@@ -7,10 +7,12 @@ from django.db import transaction
 from django.db.models import Exists, Max, OuterRef, Q, Sum
 from django.utils import timezone
 
+from audit.models import AuditEvent
 from audit.services import record_audit
 
 from .models import (
     Account,
+    SYSTEM_ACCOUNT_CODES,
     FINANCE_OPENING_DATE,
     InboundLossJournalAllocation,
     JournalEntry,
@@ -52,6 +54,61 @@ def account_opening_balance(account):
         "opening_balance": line.debit or line.credit,
         "opening_side": "DEBIT" if line.debit else "CREDIT",
     }
+
+
+def _check_account_deletion(account):
+    if account.children.exists():
+        raise ValidationError("Akun masih memiliki sub-account.")
+    if account.journal_lines.filter(entry__source=JournalEntry.Source.OPENING).exists():
+        raise ValidationError("Akun memiliki saldo awal (opening).")
+    if account.journal_lines.exists():
+        raise ValidationError("Akun sudah digunakan dalam jurnal Draft atau Posted.")
+    if account.product_sales_settings.exists():
+        raise ValidationError("Akun masih digunakan di Sales Setting Product.")
+    # Usage may outlive a cleared opening, removed journal or changed mapping.
+    if AuditEvent.objects.filter(
+        entity_type="finance.account", entity_id=account.pk,
+        action__in=["finance_opening_balance_updated", "finance_account_journal_removed"],
+    ).exists():
+        raise ValidationError("Akun pernah digunakan dalam saldo awal atau jurnal.")
+    if AuditEvent.objects.filter(
+        Q(before_values__sales_account_id=str(account.pk))
+        | Q(before_values__sales_account_id__isnull=True, before_values__sales_account=account.code),
+        action="finance_sales_account_mapping_updated",
+        occurred_at__gte=account.created_at,
+    ).exists():
+        raise ValidationError("Akun pernah digunakan di Sales Setting Product.")
+
+
+@transaction.atomic
+def change_account_status(*, account_id, action, actor):
+    account = Account.objects.select_for_update().get(pk=account_id)
+    if account.code in SYSTEM_ACCOUNT_CODES:
+        raise ValidationError("Akun sistem Finance tidak dapat dihapus atau dinonaktifkan.")
+    before = {
+        "code": account.code, "name": account.name, "account_type": account.account_type,
+        "parent": account.parent.code if account.parent_id else "", "currency": account.currency,
+        "is_postable": account.is_postable, "is_active": account.is_active,
+    }
+    if action == "delete":
+        _check_account_deletion(account)
+        account.delete()
+        event = "finance_account_deleted"
+        after = {}
+    elif action == "deactivate":
+        if not account.is_active:
+            raise ValidationError("Akun sudah nonaktif.")
+        account.is_active = False
+        account.save(update_fields=["is_active", "updated_at"])
+        event = "finance_account_deactivated"
+        after = {**before, "is_active": False}
+    else:
+        raise ValidationError("Tindakan COA tidak dikenal.")
+    record_audit(
+        actor=actor, action=event, entity_type="finance.account", entity_id=account_id,
+        before_values=before, after_values=after,
+    )
+    return str(account)
 
 
 def _write_opening_line(entry, account, net, line=None):

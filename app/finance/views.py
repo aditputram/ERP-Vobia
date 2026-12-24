@@ -7,7 +7,7 @@ from django.contrib.auth.decorators import login_required
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
-from django.db import transaction
+from django.db import IntegrityError, OperationalError, transaction
 from django.db.models import Count, DecimalField, ExpressionWrapper, F, Q, Sum
 from django.http import HttpResponseForbidden, HttpResponseNotAllowed, JsonResponse
 from django.urls import reverse
@@ -31,6 +31,7 @@ from .models import (
 from .services import (
     account_balances,
     account_opening_balance,
+    change_account_status,
     create_sales_journal_draft,
     create_sales_return_journal_draft,
     finance_sales_lines,
@@ -70,14 +71,47 @@ def dashboard(request):
 
 @login_required
 def account_list(request):
-    can_edit = request.user.is_superuser or module_level(request.user, "finance") in {"edit", "supervisor", "approve"}
-    edit_id = (request.POST.get("account_id") if request.method == "POST" else request.GET.get("edit")) or ""
-    editing_account = None
-    if edit_id and can_edit:
-        editing_account = get_object_or_404(Account.objects.select_related("parent"), pk=edit_id)
+    if not can_access_tab(request.user, "finance", "accounts"):
+        return HttpResponseForbidden("Tidak ada akses ke Chart of Accounts.")
+    level = module_level(request.user, "finance")
+    can_edit = request.user.is_superuser or level in {"edit", "supervisor", "approve"}
+    can_delete = request.user.is_superuser or level == "approve"
     if request.method == "POST":
         if not can_edit:
             return HttpResponseForbidden("Akun ini hanya memiliki akses lihat.")
+        action = request.POST.get("action")
+        if action:
+            if action == "delete" and not can_delete:
+                return HttpResponseForbidden("Hapus COA memerlukan akses Approve Finance.")
+            try:
+                account_id = Account._meta.pk.clean(request.POST.get("account_id"), None)
+                label = change_account_status(account_id=account_id, action=action, actor=request.user)
+            except ValidationError as exc:
+                messages.error(request, " ".join(exc.messages))
+            except Account.DoesNotExist:
+                messages.error(request, "Akun tidak ditemukan atau sudah dihapus.")
+            except (IntegrityError, OperationalError):
+                messages.error(request, "Akun masih dipakai atau sedang diubah. Muat ulang daftar COA.")
+            else:
+                verb = "dihapus" if action == "delete" else "dinonaktifkan"
+                messages.success(request, f"COA {label} berhasil {verb}.")
+            return redirect("finance:accounts")
+    return _account_page(request, can_edit, can_delete)
+
+
+@transaction.atomic
+def _account_page(request, can_edit, can_delete):
+    edit_id = (request.POST.get("account_id") if request.method == "POST" else request.GET.get("edit")) or ""
+    editing_account = None
+    if can_edit and (edit_id or (request.method == "POST" and "account_id" in request.POST)):
+        try:
+            edit_id = Account._meta.pk.clean(edit_id, None)
+        except ValidationError:
+            messages.error(request, "ID akun tidak valid.")
+            return redirect("finance:accounts")
+        queryset = Account.objects.select_for_update() if request.method == "POST" else Account.objects.all()
+        editing_account = get_object_or_404(queryset, pk=edit_id)
+    if request.method == "POST":
         before_values = None
         if editing_account:
             opening_before = account_opening_balance(editing_account)
@@ -156,6 +190,7 @@ def account_list(request):
             "accounts": accounts,
             "query": query,
             "can_edit": can_edit,
+            "can_delete": can_delete,
             "account_form": account_form,
             "editing_account": editing_account,
             "show_account_form": account_form.is_bound or request.GET.get("add") == "1" or editing_account,
@@ -284,6 +319,12 @@ def journal_delete(request, entry_id):
     }
     entry.sales_allocations.all().delete()
     entry.sales_return_allocations.all().delete()
+    for account_id in entry.lines.order_by().values_list("account_id", flat=True).distinct():
+        record_audit(
+            actor=request.user, action="finance_account_journal_removed",
+            entity_type="finance.account", entity_id=account_id,
+            before_values={"number": entry.number, "status": entry.status},
+        )
     entry.lines.all().delete()
     entry.delete()
     record_audit(
@@ -668,7 +709,10 @@ def sales_settings(request):
                 }
                 for product in selected_products:
                     setting = current_settings.get(str(product.id))
-                    before_values = {"sales_account": setting.sales_account.code if setting else ""}
+                    before_values = {
+                        "sales_account": setting.sales_account.code if setting else "",
+                        "sales_account_id": str(setting.sales_account_id) if setting else "",
+                    }
                     setting = setting or ProductSalesAccount(product=product)
                     setting.sales_account = account
                     setting.full_clean()
@@ -692,6 +736,7 @@ def sales_settings(request):
             current = ProductSalesAccount.objects.select_related("sales_account").filter(product=product).first()
             before_values = {
                 "sales_account": current.sales_account.code if current else "",
+                "sales_account_id": str(current.sales_account_id) if current else "",
             }
             if account_id:
                 account = get_object_or_404(

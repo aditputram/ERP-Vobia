@@ -12,6 +12,10 @@ FINANCE_CUTOVER_DATE = date(2026, 8, 31)
 FINANCE_OPENING_DATE = date(2026, 9, 1)
 
 
+# Codes referenced directly by opening, sales, returns and inbound workflows.
+SYSTEM_ACCOUNT_CODES = {"300001", "4100", "4401", "440101", "440103", "5101", "110401", "9100"}
+
+
 class Account(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     code = models.CharField(max_length=32, unique=True)

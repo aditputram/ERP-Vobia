@@ -10,6 +10,7 @@ from django.db import connection, migrations, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.utils import timezone
 
+from accounts.access import MODULES
 from finance.models import FINANCE_OPENING_DATE, Account, JournalEntry, JournalLine
 
 
@@ -43,7 +44,12 @@ def migrate_test_database():
 
 def prepare_account(username, *, superuser=False):
     users = get_user_model()
-    if users.objects.filter(username=username).exists():
+    existing = users.objects.filter(username=username).first()
+    access = {key: "approve" if key == "finance" else "none" for key, _ in MODULES}
+    if existing:
+        if not superuser and existing.module_access != access:
+            existing.module_access = access
+            existing.save(update_fields=["module_access"])
         return
 
     password_variable = (
@@ -58,7 +64,7 @@ def prepare_account(username, *, superuser=False):
         first_name="Finance UAT",
         is_staff=superuser,
         is_superuser=superuser,
-        module_access={"finance": "approve"},
+        module_access=access,
     )
     try:
         validate_password(password, user)

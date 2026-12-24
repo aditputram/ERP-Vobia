@@ -42,7 +42,7 @@ def migrate_test_database():
     executor.migrate(executor.loader.graph.leaf_nodes())
 
 
-def prepare_account(username, *, superuser=False):
+def prepare_account(username, password_variable, *, superuser=False):
     users = get_user_model()
     existing = users.objects.filter(username=username).first()
     access = {key: "approve" if key == "finance" else "none" for key, _ in MODULES}
@@ -52,9 +52,6 @@ def prepare_account(username, *, superuser=False):
             existing.save(update_fields=["module_access"])
         return
 
-    password_variable = (
-        "FINANCE_UAT_ADMIN_PASSWORD" if superuser else "FINANCE_UAT_TESTER_PASSWORD"
-    )
     password = os.environ.get(password_variable, "")
     if len(password) < 20:
         raise CommandError(f"Atur {password_variable} dengan password minimal 20 karakter.")
@@ -111,8 +108,10 @@ def seed_test_data():
     ).exists():
         raise CommandError("Database berisi opening yang bukan data contoh Finance UAT.")
 
-    prepare_account("finance-uat-admin", superuser=True)
-    prepare_account("finance-uat-tester")
+    prepare_account("finance-uat-admin", "FINANCE_UAT_ADMIN_PASSWORD", superuser=True)
+    prepare_account("finance-uat-tester", "FINANCE_UAT_TESTER_PASSWORD")
+    if os.environ.get("FINANCE_UAT_PIC_PASSWORD"):
+        prepare_account("finance-uat-pic", "FINANCE_UAT_PIC_PASSWORD")
     if JournalEntry.objects.filter(number="OPENING-20260831").exists():
         return
 

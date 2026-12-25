@@ -2,7 +2,7 @@ name: Tests
 
 on:
   push:
-    branches: [main, finance-uat]
+    branches: [main]
   pull_request:
 
 jobs:
@@ -25,70 +25,3 @@ jobs:
         env:
           VOBIA_USE_SQLITE: "1"
           DJANGO_DEBUG: "1"
-
-  finance-uat:
-    if: github.ref == 'refs/heads/finance-uat'
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_DB: vobia_finance_uat
-          POSTGRES_USER: finance_ci
-          POSTGRES_PASSWORD: finance-ci-database-ephemeral
-        options: >-
-          --health-cmd "pg_isready -U finance_ci -d vobia_finance_uat"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
-        ports:
-          - 5432:5432
-    env:
-      DATABASE_URL: postgresql://finance_ci:finance-ci-database-ephemeral@localhost:5432/vobia_finance_uat
-      POSTGRES_SSLMODE: disable
-      DJANGO_SECRET_KEY: finance-test-runner-ephemeral-key
-      DJANGO_DEBUG: "0"
-      DJANGO_ALLOWED_HOSTS: testserver
-      VOBIA_USE_SQLITE: "0"
-      VOBIA_FINANCE_SANDBOX: "1"
-      FINANCE_UAT_MODE: "1"
-      FINANCE_UAT_ADMIN_PASSWORD: temporary-finance-ci-administrator
-      FINANCE_UAT_TESTER_PASSWORD: temporary-finance-ci-reviewer
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-      - run: pip install -r requirements.txt
-      - run: python app/manage.py collectstatic --noinput
-      - name: Set up isolated PostgreSQL twice
-        run: |
-          python app/manage.py prepare_finance_uat
-          python app/manage.py prepare_finance_uat
-      - name: Verify Finance access and sample journal
-        run: |
-          python app/manage.py shell <<'PY'
-          import os
-
-          from django.test import Client
-          from django.urls import reverse
-          from finance.models import JournalEntry
-
-          client = Client()
-          dashboard = reverse("finance:dashboard")
-          assert client.get(dashboard, secure=True).status_code == 302
-          assert client.login(
-              username="finance-uat-tester",
-              password=os.environ["FINANCE_UAT_TESTER_PASSWORD"],
-          )
-          assert client.get(dashboard, secure=True).status_code == 200
-          assert client.get(reverse("finance:profit_loss"), secure=True).status_code == 200
-          assert JournalEntry.objects.count() == 2
-          journal = JournalEntry.objects.get(number="UAT-DEMO-001")
-          assert journal.debit_total == journal.credit_total == 150000
-          approve = reverse("finance:journal_approve", args=[journal.pk])
-          assert client.post(approve, secure=True).status_code == 302
-          journal.refresh_from_db()
-          assert journal.status == JournalEntry.Status.POSTED
-          PY

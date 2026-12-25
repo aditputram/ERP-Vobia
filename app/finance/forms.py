@@ -3,7 +3,7 @@ from decimal import Decimal
 from django import forms
 from django.forms import BaseInlineFormSet, inlineformset_factory
 
-from .models import Account, FINANCE_OPENING_DATE, JournalEntry, JournalLine, SYSTEM_ACCOUNT_CODES
+from .models import Account, FINANCE_OPENING_DATE, JournalEntry, JournalLine
 
 
 ACCOUNT_TYPE_CHOICES = (
@@ -70,13 +70,7 @@ class AccountForm(forms.ModelForm):
         self.is_edit = not self.instance._state.adding
         parents = Account.objects.filter(is_active=True, is_postable=False)
         if self.is_edit:
-            # Keep an existing inactive parent selectable when editing its child.
-            parents = (parents | Account.objects.filter(pk=self.instance.parent_id)).exclude(pk=self.instance.pk)
-            if self.instance.code in SYSTEM_ACCOUNT_CODES:
-                self.fields["code"].disabled = True
-                self.fields["is_postable"].disabled = True
-            if self.instance.is_active:
-                self.fields["is_active"].help_text = "Gunakan Nonaktifkan di daftar COA untuk menonaktifkan akun."
+            parents = parents.exclude(pk=self.instance.pk)
             self.fields.pop("is_subaccount")
         else:
             self.fields.pop("is_postable")
@@ -95,12 +89,6 @@ class AccountForm(forms.ModelForm):
             )
         self.fields["parent"].queryset = parents
         self.fields["parent"].help_text = "Wajib dipilih jika Sub-account dicentang."
-
-    def clean_is_active(self):
-        active = self.cleaned_data["is_active"]
-        if self.is_edit and self.instance.is_active and not active:
-            raise forms.ValidationError("Gunakan Nonaktifkan di daftar COA.")
-        return active
 
     def clean_parent(self):
         parent = self.cleaned_data.get("parent")

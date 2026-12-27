@@ -122,6 +122,45 @@ class RndWorkflowTests(TestCase):
             "materials-MAX_NUM_FORMS": "1000",
         }
 
+    def test_copy_latest_prototype_to_final_preserves_existing_data(self):
+        collection = self._collection()
+        collection.development_started_at = timezone.now()
+        collection.save()
+        product = self._product(collection)
+        product.development_stage = DevelopmentProduct.DevelopmentStage.PROTOTYPE
+        product.prototype_number = 2
+        product.save()
+        DevelopmentProductStageDate.objects.create(product=product, stage_key="prototype_1", notes="old")
+        source = DevelopmentProductStageDate.objects.create(product=product, stage_key="prototype_2", notes="latest", target_date="2026-12-25")
+        DevelopmentProductStageAttachment.objects.create(stage=source, image=self._image(), original_name="test.png", uploaded_by=self.rnd_editor)
+        self.client.force_login(self.rnd_editor)
+        url = reverse("rnd:development_product_detail", args=[product.id])
+        self.assertContains(self.client.get(url), "Jadikan Final Development")
+        self.client.post(url, {"action": "copy_final_development"})
+        final = product.stage_dates.get(stage_key="final_development")
+        self.assertEqual(final.notes, "latest")
+        self.assertEqual(str(final.target_date), "2026-12-25")
+        self.assertEqual(final.attachments.count(), 1)
+        self.assertNotEqual(final.attachments.first().image.name, source.attachments.first().image.name)
+        source.notes = "changed"
+        source.save()
+        self.client.post(url, {"action": "copy_final_development"})
+        final.refresh_from_db()
+        self.assertEqual(final.notes, "latest")
+        self.assertEqual(final.attachments.count(), 1)
+
+    def test_copy_final_without_prototype_does_not_create_final(self):
+        collection = self._collection()
+        collection.development_started_at = timezone.now()
+        collection.save()
+        product = self._product(collection)
+        product.development_stage = DevelopmentProduct.DevelopmentStage.SAMPLING
+        product.save()
+        self.client.force_login(self.rnd_editor)
+        response = self.client.post(reverse("rnd:development_product_detail", args=[product.id]), {"action": "copy_final_development"}, follow=True)
+        self.assertContains(response, "Prototype terakhir belum tersedia")
+        self.assertFalse(product.stage_dates.filter(stage_key="final_development").exists())
+
     def test_editor_can_create_collection_and_add_multiple_products(self):
         self.client.force_login(self.rnd_editor)
         response = self.client.post(

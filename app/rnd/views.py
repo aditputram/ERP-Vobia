@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.files.base import ContentFile
 from django.db import transaction
 from django.db.models import Case, Count, Exists, IntegerField, OuterRef, Prefetch, Q, Value, When
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseForbidden, JsonResponse
@@ -848,7 +849,8 @@ def development_product_detail(request, product_id):
         "stage_dates__attachments", "stage_dates__purchased_materials"
     ).filter(collection__development_started_at__isnull=False)
     adding_material = request.method == "POST" and request.POST.get("action") == "add_material"
-    if adding_material:
+    copy_final = request.method == "POST" and request.POST.get("action") == "copy_final_development"
+    if request.method == "POST":
         products = products.select_for_update(of=("self",))
     product = get_object_or_404(products, id=product_id)
     can_progress = _can_edit_rnd(request.user)
@@ -864,6 +866,27 @@ def development_product_detail(request, product_id):
             return HttpResponseForbidden("Dokumen Product wajib Approved sebelum proses Development diisi.")
         if not can_progress:
             return HttpResponseForbidden("Tanggal Development memerlukan akses Edit atau Approve R&D.")
+        if copy_final:
+            source = product.stage_dates.filter(stage_key=f"prototype_{product.prototype_number}").first() if product.prototype_number else None
+            final = product.stage_dates.filter(stage_key="final_development").first()
+            if not source:
+                messages.error(request, "Prototype terakhir belum tersedia.")
+            elif final and (final.target_date or final.actual_date or final.notes or final.document_revision is not None or final.attachments.exists() or final.purchased_materials.exists()):
+                messages.error(request, "Final Development sudah berisi data dan tidak ditimpa.")
+            else:
+                final, _ = DevelopmentProductStageDate.objects.update_or_create(
+                    product=product, stage_key="final_development", defaults={
+                        "target_date": source.target_date, "actual_date": source.actual_date,
+                        "notes": source.notes, "updated_by": request.user,
+                    },
+                )
+                for attachment in source.attachments.all():
+                    with attachment.image.open("rb") as image:
+                        copied = DevelopmentProductStageAttachment(stage=final, original_name=attachment.original_name, uploaded_by=request.user)
+                        copied.image.save(attachment.original_name, ContentFile(image.read()), save=True)
+                record_audit(actor=request.user, action="rnd_final_development_copied", entity_type="rnd.development_product_stage_date", entity_id=final.id, after_values={"product_id": str(product.id), "source_stage": source.stage_key})
+                messages.success(request, "Detail Prototype terakhir disalin ke Final Development.")
+            return redirect(f'{reverse("rnd:development_product_detail", args=[product.id])}#development-timeline')
         stage_key = request.POST.get("stage_key", "")
         if stage_key not in {step["key"] for step in timeline}:
             messages.error(request, "Tahap Development tidak valid.")

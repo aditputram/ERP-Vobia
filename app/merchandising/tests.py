@@ -835,7 +835,8 @@ class MerchandisingWorkflowTests(TestCase):
         approved = approve_incoming_plan(plan.id, 70, self.user, "approved for PPIC")
         self.assertEqual(approved.approval_status, IncomingPlan.ApprovalStatus.APPROVED)
 
-    def test_scenario_draft_allows_moq_adjustment_then_approves_everything_atomically(self):
+    @patch("merchandising.services.workflows.timezone.localdate", return_value=date(2026, 9, 15))
+    def test_scenario_draft_allows_moq_adjustment_then_approves_everything_atomically(self, _today):
         post_opening(
             sku=self.sku,
             quantity=30,
@@ -871,7 +872,8 @@ class MerchandisingWorkflowTests(TestCase):
         self.assertEqual(plan.final_approved_incoming, Decimal("130"))
         self.assertEqual(requirement.approved_qty, Decimal("130"))
 
-    def test_scenario_draft_allows_incoming_below_ratio_recommendation(self):
+    @patch("merchandising.services.workflows.timezone.localdate", return_value=date(2026, 9, 15))
+    def test_scenario_draft_allows_incoming_below_ratio_recommendation(self, _today):
         post_opening(
             sku=self.sku,
             quantity=30,
@@ -894,7 +896,8 @@ class MerchandisingWorkflowTests(TestCase):
         self.assertEqual(plan.proposed_incoming, Decimal("20"))
         self.assertEqual(plan.approval_status, IncomingPlan.ApprovalStatus.DRAFT)
 
-    def test_scenario_approval_explains_incoming_that_would_make_ending_negative(self):
+    @patch("merchandising.services.workflows.timezone.localdate", return_value=date(2026, 9, 15))
+    def test_scenario_approval_explains_incoming_that_would_make_ending_negative(self, _today):
         projection = self._projection()
         projection.beginning_qty = Decimal("30")
         projection.save(update_fields=["beginning_qty"])
@@ -919,7 +922,8 @@ class MerchandisingWorkflowTests(TestCase):
         self.assertEqual(projection.proposed_qty, Decimal("100"))
         self.assertEqual(plan.proposed_incoming, Decimal("20"))
 
-    def test_superadmin_can_revise_and_reapprove_approved_scenario_with_audit(self):
+    @patch("merchandising.services.workflows.timezone.localdate", return_value=date(2026, 9, 15))
+    def test_superadmin_can_revise_and_reapprove_approved_scenario_with_audit(self, _today):
         superadmin = User.objects.create_superuser(
             username="owner",
             password="test-password",
@@ -964,7 +968,8 @@ class MerchandisingWorkflowTests(TestCase):
         self.assertEqual(requirement.approved_qty, Decimal("110"))
         self.assertEqual(requirement.revision, 2)
 
-    def test_scenario_revision_locks_only_sku_months_already_allocated_to_po(self):
+    @patch("merchandising.services.workflows.timezone.localdate", return_value=date(2026, 9, 15))
+    def test_scenario_revision_locks_only_sku_months_already_allocated_to_po(self, _today):
         self.scenario.end_month = date(2026, 10, 1)
         self.scenario.save(update_fields=["end_month"])
         september = self._projection()
@@ -2456,7 +2461,8 @@ class MerchandisingReportViewTests(TestCase):
         self.assertEqual(scenario.start_month, date(2026, 10, 1))
         self.assertEqual(scenario.end_month, date(2026, 12, 1))
 
-    def test_failed_scenario_approval_keeps_submitted_edits_as_draft(self):
+    @patch("merchandising.services.workflows.timezone.localdate", return_value=date(2026, 9, 15))
+    def test_failed_scenario_approval_keeps_submitted_edits_as_draft(self, _today):
         scenario = ProjectionScenario.objects.create(
             name="Approval Keeps Draft Values",
             start_month=date(2026, 9, 1),
@@ -2829,7 +2835,8 @@ class MerchandisingReportViewTests(TestCase):
         self.assertContains(reopened_response, "data-incoming=")
         self.assertContains(reopened_response, "data-sales=")
 
-    def test_save_draft_ignores_unchanged_invalid_legacy_row(self):
+    @patch("merchandising.services.workflows.timezone.localdate", return_value=date(2026, 9, 15))
+    def test_save_draft_ignores_unchanged_invalid_legacy_row(self, _today):
         scenario = ProjectionScenario.objects.create(
             name="Legacy Invalid Row",
             start_month=date(2026, 9, 1),
@@ -2882,7 +2889,8 @@ class MerchandisingReportViewTests(TestCase):
         self.assertEqual(editable.proposed_qty, Decimal("120"))
         self.assertEqual(stale.proposed_qty, Decimal("0"))
 
-    def test_save_draft_forces_posted_incoming_to_zero_for_no_incoming_product(self):
+    @patch("merchandising.services.workflows.timezone.localdate", return_value=date(2026, 9, 15))
+    def test_save_draft_forces_posted_incoming_to_zero_for_no_incoming_product(self, _today):
         scenario = ProjectionScenario.objects.create(
             name="No Incoming Guard",
             start_month=date(2026, 9, 1),
@@ -2923,7 +2931,8 @@ class MerchandisingReportViewTests(TestCase):
             Decimal("0"),
         )
 
-    def test_approval_allows_zero_sales_for_negative_legacy_stock_without_incoming(self):
+    @patch("merchandising.services.workflows.timezone.localdate", return_value=date(2026, 9, 15))
+    def test_approval_allows_zero_sales_for_negative_legacy_stock_without_incoming(self, _today):
         scenario = ProjectionScenario.objects.create(
             name="Negative Legacy Stock",
             start_month=date(2026, 9, 1),
@@ -2949,7 +2958,8 @@ class MerchandisingReportViewTests(TestCase):
         self.assertEqual(projection.final_approved_qty, Decimal("0"))
         self.assertEqual(plan.final_approved_incoming, Decimal("0"))
 
-    def test_approval_still_rejects_sales_without_available_stock_or_incoming(self):
+    @patch("merchandising.services.workflows.timezone.localdate", return_value=date(2026, 9, 15))
+    def test_approval_still_rejects_sales_without_available_stock_or_incoming(self, _today):
         scenario = ProjectionScenario.objects.create(
             name="Invalid No Incoming Sales",
             start_month=date(2026, 9, 1),
@@ -2972,7 +2982,8 @@ class MerchandisingReportViewTests(TestCase):
         ):
             approve_scenario(scenario.id, self.user)
 
-    def test_approval_refreshes_dynamic_beginning_before_no_incoming_guard(self):
+    @patch("merchandising.services.workflows.timezone.localdate", return_value=date(2026, 9, 15))
+    def test_approval_refreshes_dynamic_beginning_before_no_incoming_guard(self, _today):
         post_opening(
             sku=self.sku,
             quantity=100,

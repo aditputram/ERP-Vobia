@@ -6,6 +6,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Max, Sum
+from django.utils import timezone
 
 from inventory.services.fifo import inventory_balance
 from master_data.models import SKU
@@ -186,14 +187,16 @@ def refresh_scenario_baseline_chain(projections, *, today=None):
     projections = list(projections)
     if not projections:
         return projections
-    today = today or date.today()
+    today = today or timezone.localdate()
     current_month = today.replace(day=1)
     by_sku_month = {
         (projection.sku_id, projection.month): projection
         for projection in projections
     }
     skus_by_id = {projection.sku_id: projection.sku for projection in projections}
-    actual_months = {
+    # Reuse the same counted Sales quantities for the closed month and
+    # the following baseline, including the final month of an old scenario.
+    actual_months = {row.month for row in projections if row.month < current_month} | {
         previous_month(projection.month)
         for projection in projections
         if previous_month(projection.month) < current_month
@@ -222,6 +225,9 @@ def refresh_scenario_baseline_chain(projections, *, today=None):
     }
 
     for projection in projections:
+        projection.actual_sales_qty = (
+            actuals[projection.month][projection.sku_id] if projection.month < current_month else None
+        )
         baseline_month = previous_month(projection.month)
         projection.baseline_month = baseline_month
         if baseline_month < current_month:
@@ -293,7 +299,7 @@ def aggregate_draft_by_parent(projections):
             group["beginning_complete"] = False
         else:
             group["beginning_qty"] += projection.beginning_qty
-        group["proposed_qty"] += projection.proposed_qty
+        group["proposed_qty"] += projection.planning_qty
         group["approval_statuses"].add(projection.approval_status)
         group["approval_labels"].add(projection.get_approval_status_display())
 
@@ -331,7 +337,7 @@ def summarize_draft(projections, parent_rows):
             sum((row.beginning_qty for row in projections), Decimal("0"))
             if beginning_complete else None
         ),
-        "proposed_qty": sum((row.proposed_qty for row in projections), Decimal("0")),
+        "proposed_qty": sum((row.planning_qty for row in projections), Decimal("0")),
     }
 
 
@@ -368,6 +374,7 @@ def build_draft_matrix(
     if invalid_submetrics:
         raise ValueError("Draft sub metric tidak dikenal.")
     projections = list(projections)
+    actual_months = {row.month for row in projections if row.actual_sales_qty is not None}
     history_months = list(history_months or [])
     history_by_sku = history_by_sku or {}
     include_sales_target = sales_target_by_parent_month is not None
@@ -421,7 +428,7 @@ def build_draft_matrix(
             bucket["beginning_complete"] = False
         else:
             bucket["beginning"] += projection.beginning_qty
-        bucket["sales"] += projection.proposed_qty
+        bucket["sales"] += projection.planning_qty
         product = projection.sku.product_variant.product
         incoming_allowed = (
             product.status.name not in NO_INCOMING_STATUSES
@@ -429,7 +436,7 @@ def build_draft_matrix(
         )
         minimum_incoming = (
             planning_buffer_incoming(
-                projection.proposed_qty,
+                projection.planning_qty,
                 projection.beginning_qty,
                 incoming_allowed=incoming_allowed,
             )
@@ -451,7 +458,7 @@ def build_draft_matrix(
         )
         minimum_incoming = (
             planning_buffer_incoming(
-                projection.proposed_qty,
+                projection.planning_qty,
                 base_beginning,
                 incoming_allowed=incoming_allowed,
             )
@@ -463,8 +470,8 @@ def build_draft_matrix(
         return {
             "baseline": projection.baseline_qty,
             "beginning": beginning,
-            "sales": projection.proposed_qty,
-            "ending": beginning - projection.proposed_qty if beginning is not None else None,
+            "sales": projection.planning_qty,
+            "ending": beginning - projection.planning_qty if beginning is not None else None,
             "incoming_recommendation": incoming,
         }
 
@@ -543,6 +550,9 @@ def build_draft_matrix(
                 if submetric == "net" and metric != "sales":
                     continue
                 submetric_label, kind = submetric_meta[submetric]
+                label = f"{metric_labels[metric]} {submetric_label}"
+                if metric == "sales" and month in actual_months:
+                    label = "Sales Aktual QTY" if submetric == "qty" else f"Estimasi {submetric_label} dari Qty Aktual"
                 if include_sales_target and metric == "sales" and submetric == "qty":
                     headers.append({
                         "month": month,
@@ -557,7 +567,7 @@ def build_draft_matrix(
                     "month_label": month.strftime("%b %Y"),
                     "metric": metric,
                     "submetric": submetric,
-                    "label": f"{metric_labels[metric]} {submetric_label}",
+                    "label": label,
                     "kind": kind,
                 })
     rows = []
@@ -639,8 +649,11 @@ def build_draft_matrix(
                     and product.category.name not in NO_INCOMING_CATEGORIES
                 )
                 if header["metric"] == "sales" and header["submetric"] == "qty":
-                    cell["editable"] = "sales"
-                    cell["input_name"] = f"sales_qty_{projection.id}"
+                    if projection.actual_sales_qty is not None:
+                        cell["sales_actual"] = True
+                    else:
+                        cell["editable"] = "sales"
+                        cell["input_name"] = f"sales_qty_{projection.id}"
                 elif (
                     header["metric"] == "incoming_recommendation"
                     and header["submetric"] == "qty"
@@ -684,9 +697,9 @@ def build_draft_matrix(
             bucket["beginning_complete"] = False
         else:
             bucket["beginning"] += projection.beginning_qty
-        bucket["sales"] += projection.proposed_qty
+        bucket["sales"] += projection.planning_qty
         minimum_incoming = (
-            max(projection.proposed_qty - projection.beginning_qty, Decimal("0"))
+            max(projection.planning_qty - projection.beginning_qty, Decimal("0"))
             if projection.beginning_qty is not None
             else Decimal("0")
         )
@@ -956,7 +969,7 @@ def refresh_scenario_stock_chain(projections, incoming_plans, *, today=None):
     projections = list(projections)
     if not projections:
         return projections
-    today = today or date.today()
+    today = today or timezone.localdate()
     refresh_scenario_baseline_chain(projections, today=today)
     current_month = today.replace(day=1)
     plans_by_projection = {
@@ -1013,7 +1026,7 @@ def refresh_scenario_stock_chain(projections, incoming_plans, *, today=None):
                 incoming = plan.proposed_incoming
             else:
                 incoming = planning_buffer_incoming(
-                    projection.proposed_qty,
+                    projection.planning_qty,
                     prior_ending,
                     incoming_allowed=(
                         projection.sku.product_variant.product.status.name
@@ -1022,7 +1035,7 @@ def refresh_scenario_stock_chain(projections, incoming_plans, *, today=None):
                         not in NO_INCOMING_CATEGORIES
                     ),
                 )
-            prior_ending = prior_ending + incoming - projection.proposed_qty
+            prior_ending = prior_ending + incoming - projection.planning_qty
     return projections
 
 

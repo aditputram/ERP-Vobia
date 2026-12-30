@@ -1080,6 +1080,7 @@ def planning_builder(request):
                 viewed_draft_scenario.start_month,
                 scenario=viewed_draft_scenario,
                 baseline_by_sku=draft_baseline_by_sku,
+                today=draft_today,
             )
             draft_parent_rows = aggregate_draft_by_parent(draft_projections)
             draft_totals = summarize_draft(draft_projections, draft_parent_rows)
@@ -1172,6 +1173,7 @@ def planning_builder(request):
             "draft_parent_matrix_rows": draft_parent_matrix_rows,
             "draft_matrix_summary": draft_matrix_summary,
             "draft_current_month": draft_current_month,
+            "has_closed_sales": any(row.actual_sales_qty is not None for row in draft_projections),
             "draft_product_count": draft_product_count,
             "draft_missing_months": draft_missing_months,
             "draft_po_locked_count": len(draft_po_locked_projection_ids),
@@ -1768,6 +1770,8 @@ def approve_projection(request, projection_id):
     projection = get_object_or_404(SalesProjection, pk=projection_id)
     if request.method == "POST":
         try:
+            if projection.month < timezone.localdate().replace(day=1):
+                raise ValidationError("Sales bulan lalu mengikuti transaksi aktual dan tidak bisa diedit.")
             approve_sales_projection(projection.id, request.POST.get("final_qty", ""), request.user, request.POST.get("reason", ""))
         except (ValidationError, ArithmeticError) as exc:
             messages.error(request, " ".join(getattr(exc, "messages", [str(exc)])))

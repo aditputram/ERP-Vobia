@@ -782,7 +782,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     document.querySelectorAll('[data-draft-parent-growth]').forEach(element => {
       const total = parentMonths.get(`${element.dataset.parentSku}::${element.dataset.month}`);
-      setDraftGrowth(element, total?.baseline ? ((total.sales - total.baseline) / total.baseline) * 100 : null);
+      if (total) setDraftGrowth(element, total.baseline ? ((total.sales - total.baseline) / total.baseline) * 100 : null);
     });
     document.querySelectorAll('[data-draft-parent-sales]').forEach(element => {
       const total = parentMonths.get(`${element.dataset.parentSku}::${element.dataset.month}`);
@@ -790,7 +790,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     document.querySelectorAll('[data-draft-total-growth]').forEach(element => {
       const total = totalMonths.get(element.dataset.month);
-      setDraftGrowth(element, total?.baseline ? ((total.sales - total.baseline) / total.baseline) * 100 : null);
+      if (total) setDraftGrowth(element, total.baseline ? ((total.sales - total.baseline) / total.baseline) * 100 : null);
     });
     document.querySelectorAll('[data-draft-total-sales]').forEach(element => {
       const total = totalMonths.get(element.dataset.month);

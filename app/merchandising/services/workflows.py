@@ -22,11 +22,16 @@ def approve_sales_projection(projection_id, final_qty, actor, reason=""):
     projection = SalesProjection.objects.select_for_update().select_related("sku").get(
         pk=projection_id
     )
+    return _approve_locked_projection(projection, final_qty, actor, reason)
+
+
+def _approve_locked_projection(projection, final_qty, actor, reason):
     if projection.approval_status == SalesProjection.ApprovalStatus.APPROVED:
         raise ValidationError("Projection sudah approved.")
     final_qty = Decimal(final_qty)
     projection.final_approved_qty = final_qty
-    projection.adit_adjustment = final_qty - projection.system_recommendation
+    if projection.actual_sales_qty is None:
+        projection.adit_adjustment = final_qty - projection.system_recommendation
     projection.approval_status = SalesProjection.ApprovalStatus.APPROVED
     projection.approved_by = actor
     projection.approved_at = timezone.now()
@@ -43,6 +48,7 @@ def approve_sales_projection(projection_id, final_qty, actor, reason=""):
             "system_recommendation": str(projection.system_recommendation),
             "adit_adjustment": str(projection.adit_adjustment),
             "final_approved_qty": str(projection.final_approved_qty),
+            "quantity_source": "actual" if projection.actual_sales_qty is not None else "projection",
         },
     )
     return projection
@@ -232,6 +238,11 @@ def open_scenario_revision(scenario_id, actor, reason):
 @transaction.atomic
 def save_scenario_draft(scenario_id, actor, sales_values=None, incoming_values=None, reason=""):
     """Save auditable SKU-level Sales and Incoming adjustments before scenario approval."""
+    scenario, _ = _save_locked_draft(scenario_id, actor, sales_values, incoming_values, reason)
+    return scenario
+
+
+def _save_locked_draft(scenario_id, actor, sales_values, incoming_values, reason, *, for_approval=False):
     sales_values = sales_values or {}
     incoming_values = incoming_values or {}
     scenario = ProjectionScenario.objects.select_for_update().get(pk=scenario_id)
@@ -262,7 +273,8 @@ def save_scenario_draft(scenario_id, actor, sales_values=None, incoming_values=N
     projections = [
         projection for projection in all_projections if projection.id in unlocked_projection_ids
     ]
-    if targeted_projection_ids:
+    # Approval includes closed months whose disabled inputs are absent from POST.
+    if targeted_projection_ids and not for_approval:
         projections = [
             projection
             for projection in projections
@@ -273,11 +285,18 @@ def save_scenario_draft(scenario_id, actor, sales_values=None, incoming_values=N
         for plan in IncomingPlan.objects.select_for_update().filter(scenario=scenario)
     }
     planning_today = timezone.localdate()
-    sales_total = Decimal("0")
+    current_month = planning_today.replace(day=1)
     for projection in projections:
         projection_key = str(projection.id)
+        if projection.month < current_month:
+            if projection_key in sales_values:
+                raise ValidationError(
+                    f"{projection.sku.sku} {projection.month:%b %Y}: Sales aktual tidak dapat diedit. "
+                    "Muat ulang draft untuk melihat transaksi terbaru."
+                )
+            continue
         final_sales = _whole_nonnegative(
-            sales_values.get(projection_key, projection.proposed_qty),
+            sales_values.get(projection_key, projection.planning_qty),
             f"{projection.sku.sku}: Sales Projection",
         )
         projection.adit_adjustment = final_sales - projection.system_recommendation
@@ -289,7 +308,6 @@ def save_scenario_draft(scenario_id, actor, sales_values=None, incoming_values=N
         projection.save(update_fields=[
             "adit_adjustment", "final_approved_qty", "approval_status", "approved_by", "approved_at",
         ])
-        sales_total += final_sales
 
     refresh_scenario_stock_chain(
         all_projections,
@@ -300,7 +318,7 @@ def save_scenario_draft(scenario_id, actor, sales_values=None, incoming_values=N
     incoming_total = Decimal("0")
     for projection in projections:
         projection_key = str(projection.id)
-        final_sales = projection.proposed_qty
+        final_sales = projection.planning_qty
 
         prior_ending = projection.beginning_qty or Decimal("0")
         existing_plan = plans_by_projection.get(projection.id)
@@ -368,7 +386,7 @@ def save_scenario_draft(scenario_id, actor, sales_values=None, incoming_values=N
         if projection.id not in unlocked_projection_ids:
             continue
         prior_ending = projection.beginning_qty or Decimal("0")
-        final_sales = projection.proposed_qty
+        final_sales = projection.planning_qty
         product = projection.sku.product_variant.product
         no_incoming = (
             product.status.name in NO_INCOMING_STATUSES
@@ -428,11 +446,11 @@ def save_scenario_draft(scenario_id, actor, sales_values=None, incoming_values=N
         reason=reason,
         after_values={
             "projection_count": len(projections),
-            "sales_projection_total": str(sales_total),
+            "sales_projection_total": str(sum(row.planning_qty for row in projections)),
             "incoming_plan_total": str(incoming_total),
         },
     )
-    return scenario
+    return scenario, all_projections
 
 
 @transaction.atomic
@@ -446,21 +464,16 @@ def approve_scenario(scenario_id, actor, sales_values=None, incoming_values=None
     if missing_months:
         labels = ", ".join(month.strftime("%B %Y") for month in missing_months)
         raise ValidationError(f"Scenario belum lengkap. Projection belum dibuat untuk: {labels}.")
-    save_scenario_draft(
+    _, projections = _save_locked_draft(
         scenario.id,
         actor,
         sales_values=sales_values,
         incoming_values=incoming_values,
         reason=reason,
+        for_approval=True,
     )
-    projections = list(
-        SalesProjection.objects.filter(scenario=scenario)
-        .select_related(
-            "sku__product_variant__product__status",
-            "sku__product_variant__product__category",
-        )
-        .order_by("month", "sku__sku")
-    )
+    # Keep the locked rows and the exact Sales snapshot used to validate Incoming.
+    projections.sort(key=lambda row: (row.month, row.sku.sku))
     plans_by_projection = {
         plan.sales_projection_id: plan
         for plan in IncomingPlan.objects.filter(scenario=scenario)
@@ -474,10 +487,10 @@ def approve_scenario(scenario_id, actor, sales_values=None, incoming_values=None
             or product.category.name in NO_INCOMING_CATEGORIES
         )
         available_stock = max(projection.beginning_qty or Decimal("0"), Decimal("0"))
-        if no_incoming and projection.proposed_qty > available_stock:
+        if no_incoming and projection.planning_qty > available_stock:
             raise ValidationError(
                 f"{projection.sku.sku} {projection.month:%b %Y}: Sales Projection melampaui "
-                f"stock tersedia {available_stock:.0f} (Qty Sales {projection.proposed_qty:.0f}) "
+                f"stock tersedia {available_stock:.0f} (Qty Sales {projection.planning_qty:.0f}) "
                 "untuk Product yang tidak boleh Incoming."
             )
     insufficient_incoming = [
@@ -503,7 +516,7 @@ def approve_scenario(scenario_id, actor, sales_values=None, incoming_values=None
         )
     for projection in projections:
         if projection.approval_status != SalesProjection.ApprovalStatus.APPROVED:
-            approve_sales_projection(projection.id, projection.proposed_qty, actor, reason)
+            _approve_locked_projection(projection, projection.planning_qty, actor, reason)
     for projection in projections:
         plan = plans_by_projection[projection.id]
         if plan.approval_status != IncomingPlan.ApprovalStatus.APPROVED:

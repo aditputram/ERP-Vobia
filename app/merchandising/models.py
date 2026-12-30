@@ -219,6 +219,13 @@ class SalesProjection(models.Model):
             if self.final_approved_qty != self.final_approved_qty.to_integral_value():
                 raise ValidationError({"final_approved_qty": "Final approved Sales Qty harus bilangan bulat."})
 
+    # Transient: never overwrite a forecast when the calendar rolls over.
+    actual_sales_qty = None
+
+    @property
+    def planning_qty(self):
+        return self.proposed_qty if self.actual_sales_qty is None else self.actual_sales_qty
+
     @property
     def proposed_qty(self):
         return self.system_recommendation + (self.adit_adjustment or Decimal("0"))

@@ -66,6 +66,21 @@
         <form method="post" action="{% url 'merchandising:delete_scenario' scenario.id %}" onsubmit="return confirm('Hapus Scenario Draft {{ scenario.name|escapejs }} beserta seluruh rule, Sales Projection, dan Incoming Plan draft di dalamnya?');">
           {% csrf_token %}<button class="secondary-button compact danger-button" type="submit">Hapus</button>
         </form>
+        {% elif scenario.status == 'REVISION_DRAFT' and can_delete_revision %}
+          {% if scenario.has_inbound or scenario.referenced %}
+          <div>
+            <button class="secondary-button compact danger-button" type="button" disabled>Hapus</button>
+            <small class="muted">{% if scenario.has_inbound %}Sudah ada inbound terkait{% else %}Dirujuk scenario lain{% endif %}</small>
+          </div>
+          {% else %}
+          <form method="post" action="{% url 'merchandising:delete_scenario' scenario.id %}"
+                onsubmit="return confirm('Hapus permanen {{ scenario.name|escapejs }} ({{ scenario.start_month|date:"M Y" }} sampai {{ scenario.end_month|date:"M Y" }}) beserta aturan, proyeksi dan rencana incoming untuk {{ scenario.projection_count }} SKU-bulan?{% if scenario.has_ppic %} Tautan ke rencana ini akan dilepas. Kebutuhan PPIC tetap berlaku dan PO tidak dibatalkan.{% endif %} Riwayat audit tetap tersimpan.');">
+            {% csrf_token %}
+            <input type="hidden" name="expected_status" value="REVISION_DRAFT">
+            {% if scenario.has_ppic %}<input type="hidden" name="confirm_ppic" value="1">{% endif %}
+            <button class="secondary-button compact danger-button" type="submit">Hapus</button>
+          </form>
+          {% endif %}
         {% endif %}
       </div>
     </div>

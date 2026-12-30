@@ -1,12 +1,14 @@
 from decimal import Decimal
 
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from accounts.access import can_access_tab, module_level
 from audit.services import record_audit
 from merchandising.models import IncomingPlan, ProjectionScenario, SalesProjection
+from purchasing.models import PPICRequirement, PurchaseOrderLine
 
 from .calculations import (
     NO_INCOMING_CATEGORIES,
@@ -541,30 +543,100 @@ def approve_scenario(scenario_id, actor, sales_values=None, incoming_values=None
     return scenario
 
 
+def can_delete_revision(actor):
+    return actor.is_superuser or (
+        can_access_tab(actor, "operation", "merchandising_planning")
+        and module_level(actor, "operation") == "approve"
+    )
+
+
+def inbound_lines():
+    # Follow the requirement, not just SKU/month. Partial, late and legacy
+    # receipts still count, even after cancellation or full stock consumption.
+    return PurchaseOrderLine.objects.filter(
+        Q(received_before_cutover_qty__gt=0)
+        | Q(inbound_receipts__isnull=False)
+        | Q(inbound_discrepancies__isnull=False)
+        | Q(fifo_layers__isnull=False)
+    )
+
+
+def _prepare_revision_deletion(scenario, *, confirm_ppic):
+    projections = list(scenario.projections.select_for_update().order_by("pk"))
+    plans = list(scenario.incoming_plans.select_for_update().order_by("pk"))
+    requirements = list(
+        PPICRequirement.objects.select_for_update()
+        .filter(incoming_plan_id__in=[p.id for p in plans]).order_by("pk")
+    )
+    # Lock parents before looking for receipts. Never delete downstream rows.
+    lines = list(
+        PurchaseOrderLine.objects.select_for_update()
+        .filter(requirement_id__in=[r.id for r in requirements]).order_by("pk")
+    )
+    if inbound_lines().filter(pk__in=[line.id for line in lines]).exists():
+        raise ValidationError("Scenario tidak bisa dihapus karena sudah ada inbound terkait.")
+    if requirements and not confirm_ppic:
+        raise ValidationError("Ada kebutuhan PPIC terkait. Muat ulang halaman dan periksa dampak penghapusan.")
+    locked_sales = po_locked_projection_ids(scenario)
+    locked_plans = {p.id for p in plans if p.sales_projection_id in locked_sales}
+    if any(
+        p.approval_status == SalesProjection.ApprovalStatus.APPROVED and p.id not in locked_sales
+        for p in projections
+    ) or any(
+        p.approval_status == IncomingPlan.ApprovalStatus.APPROVED and p.id not in locked_plans
+        for p in plans
+    ):
+        raise ValidationError("Ada baris Approved di luar alokasi PO. Periksa revisi sebelum menghapus.")
+    snapshot = {
+        "sales": [
+            {"id": str(p.id), "sku_id": str(p.sku_id), "month": p.month.isoformat(),
+             "qty": str(p.proposed_qty), "status": p.approval_status,
+             "approved": str(p.final_approved_qty) if p.final_approved_qty is not None else None}
+            for p in projections
+        ],
+        "incoming": [
+            {"id": str(p.id), "projection_id": str(p.sales_projection_id),
+             "qty": str(p.proposed_incoming), "status": p.approval_status,
+             "approved": str(p.final_approved_incoming) if p.final_approved_incoming is not None else None}
+            for p in plans
+        ],
+        "ppic_links": {str(r.id): str(r.incoming_plan_id) for r in requirements},
+        "po_lines": [str(line.id) for line in lines],
+    }
+    # Only remove the nullable pointer. Quantities, revisions, orders and
+    # production allocations stay in place and can be traced via the audit.
+    PPICRequirement.objects.filter(pk__in=[r.id for r in requirements]).update(incoming_plan=None)
+    return snapshot
+
+
 @transaction.atomic
-def delete_draft_scenario(scenario_id, actor, reason="Draft scenario dihapus oleh user"):
-    """Delete a never-approved scenario and its draft-only planning rows, preserving an audit event."""
+def delete_draft_scenario(
+    scenario_id, actor, reason="Draft scenario dihapus oleh user", *,
+    expected_status=ProjectionScenario.Status.DRAFT, confirm_ppic=False,
+):
     scenario = ProjectionScenario.objects.select_for_update().get(pk=scenario_id)
-    if scenario.status != ProjectionScenario.Status.DRAFT:
-        raise ValidationError("Hanya Scenario yang masih Draft yang dapat dihapus.")
-    if scenario.projections.filter(
+    if not scenario.quantities_editable or scenario.status != expected_status:
+        raise ValidationError("Hanya Draft atau Revision Draft yang sesuai konfirmasi yang bisa dihapus.")
+    if scenario.superseded_scenarios.exists():
+        raise ValidationError("Scenario sudah menjadi referensi scenario lain dan tidak boleh dihapus.")
+    revision = scenario.status == ProjectionScenario.Status.REVISION_DRAFT
+    details = {}
+    if revision:
+        if not can_delete_revision(actor):
+            raise PermissionDenied("Hapus Revision Draft memerlukan akses Approve Operation.")
+        details = _prepare_revision_deletion(scenario, confirm_ppic=confirm_ppic)
+    elif scenario.projections.filter(
         approval_status=SalesProjection.ApprovalStatus.APPROVED,
     ).exists() or scenario.incoming_plans.filter(
         approval_status=IncomingPlan.ApprovalStatus.APPROVED,
     ).exists():
-        raise ValidationError(
-            "Scenario memiliki baris yang sudah Approved dan tidak boleh dihapus."
-        )
-    if scenario.incoming_plans.filter(ppic_requirements__isnull=False).exists():
-        raise ValidationError(
-            "Scenario sudah memiliki PPIC Requirement dan tidak boleh dihapus."
-        )
-    if scenario.superseded_scenarios.exists():
-        raise ValidationError(
-            "Scenario sudah menjadi referensi scenario lain dan tidak boleh dihapus."
-        )
+        raise ValidationError("Scenario memiliki baris yang sudah Approved dan tidak boleh dihapus.")
+    elif scenario.incoming_plans.filter(ppic_requirements__isnull=False).exists():
+        raise ValidationError("Scenario sudah memiliki PPIC Requirement dan tidak boleh dihapus.")
 
     snapshot = {
+        **details,
+        "status": scenario.status,
         "name": scenario.name,
         "start_month": scenario.start_month.isoformat(),
         "end_month": scenario.end_month.isoformat(),
@@ -579,7 +651,7 @@ def delete_draft_scenario(scenario_id, actor, reason="Draft scenario dihapus ole
     scenario.delete()
     record_audit(
         actor=actor,
-        action="projection_scenario_draft_deleted",
+        action="projection_scenario_revision_deleted" if revision else "projection_scenario_draft_deleted",
         entity_type="merchandising.projectionscenario",
         entity_id=scenario_id_snapshot,
         reason=reason,

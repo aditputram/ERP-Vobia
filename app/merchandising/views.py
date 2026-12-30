@@ -7,7 +7,8 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, Exists, OuterRef, Q, Sum
+from django.db.models.deletion import ProtectedError
 from django.db.models.functions import TruncMonth
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -68,9 +69,11 @@ from .services.workflows import (
     approve_incoming_plan,
     approve_sales_projection,
     approve_scenario,
+    can_delete_revision,
     create_incoming_plan,
     delete_draft_scenario,
     delete_draft_scenario_items,
+    inbound_lines,
     open_scenario_revision,
     po_locked_projection_ids,
     save_scenario_draft,
@@ -1177,8 +1180,16 @@ def planning_builder(request):
             "draft_product_count": draft_product_count,
             "draft_missing_months": draft_missing_months,
             "draft_po_locked_count": len(draft_po_locked_projection_ids),
+            "can_delete_revision": can_delete_revision(request.user),
             "scenarios": ProjectionScenario.objects.annotate(
                 projection_count=Count("projections"),
+                has_inbound=Exists(inbound_lines().filter(
+                    requirement__incoming_plan__scenario_id=OuterRef("pk")
+                )),
+                has_ppic=Exists(IncomingPlan.objects.filter(
+                    scenario_id=OuterRef("pk"), ppic_requirements__isnull=False
+                )),
+                referenced=Exists(ProjectionScenario.objects.filter(superseded_by_id=OuterRef("pk"))),
             )[:50],
             "projections": SalesProjection.objects.select_related("scenario", "sku")[:200],
             "incoming_plans": IncomingPlan.objects.select_related("sku", "scenario")[:200],
@@ -1354,17 +1365,18 @@ def edit_scenario(request, scenario_id):
 @require_POST
 def delete_scenario(request, scenario_id):
     scenario = get_object_or_404(ProjectionScenario, pk=scenario_id)
-    scenario_name = scenario.name
     try:
-        delete_draft_scenario(
+        deleted = delete_draft_scenario(
             scenario.id,
             request.user,
-            request.POST.get("reason", "Draft scenario dihapus oleh user").strip(),
+            request.POST.get("reason", "Scenario dihapus dari Planning Builder").strip(),
+            expected_status=request.POST.get("expected_status", ProjectionScenario.Status.DRAFT),
+            confirm_ppic=request.POST.get("confirm_ppic") == "1",
         )
-        messages.success(
-            request,
-            f"Scenario Draft {scenario_name} beserta seluruh data draft-nya berhasil dihapus.",
-        )
+        note = " Kebutuhan PPIC dan PO tetap ada." if deleted.get("ppic_links") else ""
+        messages.success(request, f"Scenario {deleted['name']} berhasil dihapus dari Planning Builder.{note}")
+    except (ProtectedError, ProjectionScenario.DoesNotExist):
+        messages.error(request, "Scenario sudah berubah atau masih dirujuk. Periksa kembali daftar scenario.")
     except ValidationError as exc:
         messages.error(request, "; ".join(exc.messages))
     return redirect("merchandising:planning_builder")

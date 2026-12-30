@@ -56,9 +56,9 @@ from .services.official_projection import (
 from .services.incoming_actuals import (
     carryover_totals,
     close_incoming_month,
-    closed_cost_actuals,
     incoming_comparison,
     official_incoming_actuals,
+    report_cost_actuals,
 )
 from .services.planning_activity import (
     filter_products_by_planning_activity,
@@ -679,18 +679,15 @@ def dashboard(request):
             current_actuals = official_incoming_actuals(date(planning_state["year"], current_month, 1), sku_ids)
             for field in ("incoming_qty", "incoming_cogs", "incoming_gross"):
                 current_aggregate[field] = sum((values[field] for values in current_actuals.values()), Decimal("0"))
-        closed_values = closed_cost_actuals(planning_state["year"], sku_ids)
-        closed_month_numbers = sorted({month for _, month in closed_values})
-        for closed_month in closed_month_numbers:
-            closed_rows = [
-                values
-                for (sku_id, month_number), values in closed_values.items()
-                if month_number == closed_month
-            ]
+        cost_values, closed_month_numbers = report_cost_actuals(planning_state["year"], current_month, sku_ids)
+        monthly_costs = {}
+        for (_, number), values in cost_values.items():
+            totals = monthly_costs.setdefault(number, {})
             for field in ("incoming_cogs", "incoming_gross", "ending_cogs"):
-                actuals = [row[field] for row in closed_rows if field in row]
-                if actuals:
-                    month_values[closed_month][field] = sum(actuals, Decimal("0"))
+                if field in values:
+                    totals[field] = totals.get(field, Decimal("0")) + values[field]
+        for number, totals in monthly_costs.items():
+            month_values[number].update(totals)
         for future_month in range(current_month + 1, 13):
             month_values[future_month] = {
                 **month_values[future_month],
@@ -1513,7 +1510,7 @@ def projection(request):
             prior_ending_by_sku=prior_ending_by_sku,
             price_by_sku=price_by_sku,
         )
-        closed_values = closed_cost_actuals(projection_year, sku_ids)
+        cost_values, _ = report_cost_actuals(projection_year, current_month_number, sku_ids)
         draft_scenarios = {
             str(row["id"]): row
             for row in [
@@ -1646,9 +1643,9 @@ def projection(request):
                 january = by_sku_month.get((sku_id, 1))
                 prior_field = metric.replace("ending_", "prior_year_ending_", 1)
                 return getattr(january, prior_field, None) if january else None
-            closed_value = closed_values.get((sku_id, month_number))
-            if closed_value and metric in closed_value:
-                return closed_value[metric]
+            cost_value = cost_values.get((sku_id, month_number))
+            if cost_value and metric in cost_value:
+                return cost_value[metric]
             if month_number > current_month_number:
                 return future_values.get((sku_id, month_number), {}).get(metric)
             if month_number == current_month_number and metric in current_values.get(sku_id, {}):

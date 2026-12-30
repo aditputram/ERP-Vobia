@@ -1541,6 +1541,97 @@ class MerchandisingReportViewTests(TestCase):
             [Decimal("3"), Decimal("4"), Decimal("5")],
         )
 
+    def _report_receipts(self):
+        po = PurchaseOrder.objects.create(
+            po_number="PO-REPORT", sequence=1, created_by=self.user, released_by=self.user,
+            supplier=Supplier.objects.create(code="REPORT", name="Report"),
+            need_month=date(2026, 8, 1), required_arrival=date(2026, 8, 1),
+            status=PurchaseOrder.Status.RELEASED, released_at=timezone.now(),
+            source=PurchaseOrder.Source.LEGACY_WIP, migration_cutoff_date=date(2026, 7, 31),
+            migration_evidence_reference="REPORT",
+        )
+        warehouse = Warehouse.objects.create(code="REPORT", name="Report")
+        for i, qty in enumerate((14, 50, 37)):
+            sku = self.sku if not i else SKU.objects.create(
+                sku=f"NEW-{i}", product_variant=self.sku.product_variant,
+                current_master_cogs=130000, current_retail_price=349000,
+            )
+            sku.current_retail_price = 349000
+            sku.save()
+            line = PurchaseOrderLine.objects.create(
+                po=po, sku=sku, ordered_qty=qty + 1, cogs_snapshot=130000,
+                qc_passed_before_cutover_qty=qty + 1,
+            )
+            record_inbound(
+                po_line=line, inbound_date=date(2026, 8, 24), received_qty=qty,
+                warehouse=warehouse, reference=f"REPORT-{i}", actor=self.user,
+            )
+        return line, warehouse
+
+    def _december_report(self, page, **params):
+        state = {
+            "year": 2026, "current_month_number": 12, "run_date": date(2026, 12, 30),
+            "cutoff_date": date(2026, 12, 30), "day_factor": 31,
+        }
+        with patch("merchandising.views.official_planning_state", return_value=state):
+            response = self.client.get(f"/merchandising/{page}/", params)
+        self.assertEqual(response.status_code, 200)
+        return response
+
+    def test_past_incoming_uses_receipt_cost_and_retail_in_dashboard_and_export(self):
+        line, warehouse = self._report_receipts()
+        record_inbound(
+            po_line=line, inbound_date=date(2026, 9, 1), received_qty=1,
+            warehouse=warehouse, reference="NEXT-MONTH", actor=self.user,
+        )
+        SKU.objects.update(current_master_cogs=1, current_retail_price=2)
+        for mode in ("projection", "actual", "comparison"):
+            page = self._december_report("dashboard", incoming_mode=mode, product=self.product.name)
+            rows = {row["label"]: row["values"] for row in page.context["table_rows"]}
+            self.assertEqual(rows["Incoming COGS"][6:11], [500000, 13130000, 130000, 0, 0])
+            self.assertEqual(rows["Incoming Gross"][7:11], [35249000, 349000, 0, 0])
+            self.assertEqual(rows["Ending Stock COGS"][7], 1300000)
+            self.assertEqual(page.context["closed_month_numbers"], [])
+        filtered = self._december_report("dashboard", q=self.sku.sku)
+        self.assertEqual(filtered.context["table_rows"][0]["values"][7], 1820000)
+        export = self._december_report("dashboard", export="xlsx")
+        book = load_workbook(BytesIO(export.content), data_only=True)
+        self.assertEqual(book["Dashboard"]["I11"].value, 13130000)
+        self.assertEqual(book["Dashboard"]["I12"].value, 35249000)
+        book.close()
+        self.assertFalse(IncomingMonthClose.objects.exists())
+        self.assertEqual(MerchandisingMonthlySnapshot.objects.get(batch=self.batch, sku=self.sku, month=date(2026, 8, 1)).incoming_qty, 5)
+
+    def test_projection_groups_actual_receipts_including_products_without_a_baseline(self):
+        self._report_receipts()
+        params = {"month": ["8"], "metric": ["incoming"], "submetric": ["qty", "cogs", "gross"]}
+        for grain in ("sku", "parent"):
+            page = self._december_report("projection", sku_type=grain, **params)
+            self.assertEqual([c["value"] for c in page.context["table_summary"]["cells"][-3:]],
+                             [101, 13130000, 35249000])
+        page = self._december_report("projection", month="9", metric="incoming", submetric="qty")
+        self.assertEqual(page.context["table_summary"]["cells"][-1]["value"], 0)
+        export = self._december_report("projection", sku_type="parent", export="xlsx", **params)
+        book = load_workbook(BytesIO(export.content), data_only=True)
+        self.assertEqual([c.value for c in book["Projection"][11][-3:]], [101, 13130000, 35249000])
+        book.close()
+
+    def test_late_receipt_cannot_change_past_closed_month(self):
+        line, warehouse = self._report_receipts()
+        close_incoming_month(
+            month=date(2026, 8, 1), actor=self.user, evidence_reference="TEST",
+            today=date(2026, 9, 1),
+        )
+        record_inbound(
+            po_line=line, inbound_date=date(2026, 8, 31), received_qty=1,
+            warehouse=warehouse, reference="LATE", actor=self.user,
+        )
+        dashboard = self._december_report("dashboard")
+        self.assertEqual(dashboard.context["closed_month_numbers"], [8])
+        self.assertEqual(dashboard.context["table_rows"][0]["values"][7], 13130000)
+        projection = self._december_report("projection", month="8", metric="incoming", submetric="qty")
+        self.assertEqual(projection.context["table_summary"]["cells"][-1]["value"], 101)
+
     def test_incoming_month_close_freezes_actual_and_po_backed_carryover(self):
         supplier = Supplier.objects.create(code="SUP-CLOSE", name="Supplier Close")
         warehouse = Warehouse.objects.create(code="WH-CLOSE", name="Warehouse Close")

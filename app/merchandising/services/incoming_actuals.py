@@ -6,10 +6,12 @@ from decimal import Decimal
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import DecimalField, ExpressionWrapper, F, Q, Sum
+from django.db.models.functions import TruncMonth
 from django.utils import timezone
 
 from audit.services import record_audit
 from inventory.models import FIFOOpeningSnapshot, InboundReceipt
+from inventory.services.fifo import CUTOVER_DATE
 from inventory.services.reporting import inventory_summary_rows
 from master_data.models import SKU
 from merchandising.models import (
@@ -37,27 +39,32 @@ def month_end(value):
     return date(value.year, value.month, monthrange(value.year, value.month)[1])
 
 
-def live_incoming_actuals(month, sku_ids=None):
-    month = month_start(month)
+def _receipt_totals(rows, *groups):
     gross_expression = ExpressionWrapper(
         F("received_qty") * F("retail_price_snapshot"),
         output_field=DecimalField(max_digits=24, decimal_places=4),
     )
-    rows = InboundReceipt.objects.filter(inbound_date__year=month.year, inbound_date__month=month.month)
+    return rows.values("po_line__sku_id", *groups).annotate(
+        actual_qty=Sum("received_qty"),
+        actual_cogs=Sum("movement__allocated_cost"),
+        actual_gross=Sum(gross_expression),
+    )
+
+
+def _incoming_values(row):
+    return {
+        "incoming_qty": row["actual_qty"] or ZERO,
+        "incoming_cogs": row["actual_cogs"] or ZERO,
+        "incoming_gross": row["actual_gross"] or ZERO,
+    }
+
+
+def live_incoming_actuals(month, sku_ids=None):
+    month = month_start(month)
+    rows = InboundReceipt.objects.filter(inbound_date__gte=month, inbound_date__lt=next_month(month))
     if sku_ids is not None:
         rows = rows.filter(po_line__sku_id__in=list(sku_ids))
-    return {
-        row["po_line__sku_id"]: {
-            "incoming_qty": row["actual_qty"] or ZERO,
-            "incoming_cogs": row["actual_cogs"] or ZERO,
-            "incoming_gross": row["actual_gross"] or ZERO,
-        }
-        for row in rows.values("po_line__sku_id").annotate(
-            actual_qty=Sum("received_qty"),
-            actual_cogs=Sum("movement__allocated_cost"),
-            actual_gross=Sum(gross_expression),
-        )
-    }
+    return {row["po_line__sku_id"]: _incoming_values(row) for row in _receipt_totals(rows)}
 
 
 def official_incoming_actuals(month, sku_ids=None):
@@ -134,6 +141,33 @@ def closed_cost_actuals(year, sku_ids=None):
             },
         )
     return values
+
+
+def report_cost_actuals(year, current_month, sku_ids):
+    """Overlay completed ERP months only. A close freezes the whole month, even for missing SKUs."""
+    closed = set(IncomingMonthClose.objects.filter(month__year=year).values_list("month", flat=True))
+    values = closed_cost_actuals(year, sku_ids)
+    months = [
+        date(year, number, 1) for number in range(1, current_month)
+        if date(year, number, 1) > CUTOVER_DATE
+    ]
+    open_months = set(months) - closed
+    if open_months:
+        receipts = InboundReceipt.objects.filter(
+            inbound_date__gte=min(open_months), inbound_date__lt=next_month(max(open_months)),
+            po_line__sku_id__in=sku_ids,
+        ).annotate(period=TruncMonth("inbound_date")).filter(period__in=open_months)
+        for row in _receipt_totals(receipts, "period"):
+            key = (row["po_line__sku_id"], row["period"].month)
+            values.setdefault(key, _incoming_values(row))
+
+    # An undelivered forecast must not reappear when there is no receipt.
+    for month in months:
+        for sku_id in sku_ids:
+            row = values.setdefault((sku_id, month.month), {})
+            if "incoming_qty" not in row:
+                row.update(incoming_qty=ZERO, incoming_cogs=ZERO, incoming_gross=ZERO)
+    return values, sorted(month.month for month in closed)
 
 
 @transaction.atomic

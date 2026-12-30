@@ -34,6 +34,7 @@ from .models import (
     FIFOLayer,
     FIFOOpeningImportBatch,
     FIFOOpeningImportIssue,
+    HistoricalReceipt,
     InboundDiscrepancy,
     InboundReceipt,
     InventoryException,
@@ -250,6 +251,19 @@ def _export_inbound(delivery_orders, completed_delivery_rows, outstanding, recei
         ),
         number_formats={9: "#,##0", 10: "Rp #,##0", 11: "Rp #,##0"},
     )
+    history = HistoricalReceipt.objects.select_related(
+        "movement__warehouse", "sku__product_variant__product", "approved_by"
+    ).order_by("-inbound_date", "sku__sku")
+    for item in history:
+        sku = item.sku
+        history_sheet.append((
+            item.inbound_date, "Historis", item.movement.source_reference, "", _excel_text(sku.sku),
+            _excel_text(sku.product_variant.product.name), _excel_text(sku.product_variant.name),
+            _excel_text(sku.size), item.received_qty, item.unit_cost, item.retail_price_snapshot,
+            item.movement.warehouse.name, _excel_text(item.approved_by.username),
+        ))
+    if history_sheet.auto_filter.ref:
+        history_sheet.auto_filter.ref = history_sheet.dimensions
     exception_sheet = workbook.create_sheet("Inbound Exceptions")
     append_table(
         exception_sheet,
@@ -906,6 +920,9 @@ def inbound(request):
             "delivery_form": delivery_form,
             "outstanding": outstanding,
             "receipts": receipts,
+            "historical_receipts": HistoricalReceipt.objects.select_related(
+                "sku", "movement", "approved_by"
+            ).order_by("-inbound_date", "-approved_at")[:300],
             "discrepancies": discrepancy_rows[:300],
             "query": query,
         },

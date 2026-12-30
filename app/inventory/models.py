@@ -422,6 +422,7 @@ class FIFOLayer(models.Model):
     class SourceType(models.TextChoices):
         OPENING = "OPENING", "Opening"
         PURCHASE_ORDER = "PURCHASE_ORDER", "Purchase Order"
+        HISTORICAL = "HISTORICAL", "Inbound Historis"
         RETURN = "RETURN", "Pre-cutover Sales Return"
         ADJUSTMENT = "ADJUSTMENT", "Approved Adjustment"
 
@@ -561,3 +562,41 @@ class PhysicalReturnReceipt(models.Model):
         super().clean()
         if self.quantity != self.quantity.to_integral_value():
             raise ValidationError({"quantity": "Qty Return harus bilangan bulat."})
+
+
+class HistoricalInboundBatch(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    filename = models.CharField(max_length=255)
+    digest = models.CharField(max_length=64)
+    scale = models.PositiveIntegerField()
+    rows = models.JSONField()
+    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-uploaded_at",)
+        constraints = [
+            models.UniqueConstraint(fields=["digest", "scale"], name="inventory_history_file_scale")
+        ]
+
+
+class HistoricalReceipt(models.Model):
+    """Posted rows only. Historical stock has no supplier liability or artificial PO."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    batch = models.ForeignKey(HistoricalInboundBatch, related_name="receipts", on_delete=models.PROTECT)
+    sku = models.ForeignKey("master_data.SKU", on_delete=models.PROTECT)
+    inbound_date = models.DateField()
+    received_qty = models.PositiveIntegerField()
+    unit_cost = models.DecimalField(max_digits=18, decimal_places=4)
+    retail_price_snapshot = models.DecimalField(max_digits=18, decimal_places=2)
+    movement = models.OneToOneField(InventoryMovement, on_delete=models.PROTECT)
+    evidence = models.CharField(max_length=200)
+    source_rows = models.JSONField()
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    approved_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["sku", "inbound_date"], name="inventory_history_sku_day"),
+            models.CheckConstraint(condition=Q(unit_cost__gt=0, received_qty__gt=0), name="inventory_history_positive"),
+        ]

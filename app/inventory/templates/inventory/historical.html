@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% load l10n %}
+{% block title %}Inbound Historis · Vobia ERP{% endblock %}
+{% block content %}
+<header class="page-header">
+  <div><p class="eyebrow">WAREHOUSE · INBOUND</p><h1>Import Inbound Historis</h1>
+    <p>Untuk barang tanpa PO aktif yang sudah diterima, lolos QC, dan belum tercatat di gudang utama.</p></div>
+  <a class="secondary-button" href="{% url 'inventory:inbound' %}">Kembali ke Inbound</a>
+</header>
+{% if not batch %}
+{% if can_stage %}
+<section class="panel section-gap">
+  <h2>Periksa file sebelum menambah stok</h2>
+  <p>Gunakan Sheet1 dengan urutan Delivery Date, SKU, Article, Sub Varian, Qty, COGS.
+  Isi Delivery Date dengan tanggal terima fisik. Hitung ulang rumus sebelum menyimpan file.</p>
+  <form method="post" enctype="multipart/form-data" class="section-gap">{% csrf_token %}
+    <label>File Excel <input type="file" name="workbook" accept=".xlsx" required></label>
+    <label>Satuan COGS <select name="scale" required>
+      <option value="">Pilih satuan</option><option value="1000">Ribuan rupiah (98 menjadi Rp98.000)</option>
+      <option value="1">Rupiah (98000 menjadi Rp98.000)</option></select></label>
+    <button class="primary-button">Buat pratinjau</button>
+  </form>
+</section>
+{% endif %}
+<section class="panel section-gap"><h2>Riwayat impor</h2>
+  <div class="table-wrap"><table><thead><tr><th>File</th><th>Pengunggah</th><th>Waktu</th><th>COGS</th><th>Baris</th></tr></thead>
+    <tbody>{% for b in batches %}<tr><td><a class="row-link" href="{% url 'inventory:historical_detail' b.id %}">{{ b.filename }}</a></td>
+    <td>{{ b.uploaded_by.username }}</td><td>{{ b.uploaded_at|date:"d M Y H:i" }}</td><td>× {{ b.scale }}</td><td>{{ b.rows|length }}</td></tr>
+    {% empty %}<tr><td colspan="5">Belum ada impor historis.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+{% else %}
+<section class="panel section-gap">
+  <div class="panel-header"><div><p class="eyebrow">PRATINJAU · COGS × {{ batch.scale }}</p><h2>{{ batch.filename }}</h2></div>
+    <a class="secondary-button" href="{% url 'inventory:historical' %}">Semua impor</a></div>
+  <p>{{ batch.rows|length }} baris · {{ rows|length }} kelompok SKU dan tanggal · {{ total|floatformat:"0g" }} pcs</p>
+  <div class="header-actions">
+    <span class="pill">Siap {{ ready|floatformat:"0g" }} pcs</span><span class="pill">Perlu cek {{ check|floatformat:"0g" }} pcs</span>
+    <span class="pill">Ditahan {{ held|floatformat:"0g" }} pcs</span><span class="pill">Sudah masuk {{ posted|floatformat:"0g" }} pcs</span>
+  </div>
+  <p>Harga retail dari Sales terakhir hingga tanggal terima. Produk baru memakai harga penjualan pertama setelahnya.
+  Semua Qty dalam kelompok dijumlahkan. Jika ada yang keliru, perbaiki file dan unggah kembali sebelum menyetujui.</p>
+  <label>Tampilkan <select id="filter-history"><option value="">Semua status</option><option>Siap</option><option>Perlu cek</option><option>Ditahan</option><option>Sudah masuk</option></select></label>
+  <label>Cari SKU atau artikel <input type="search" id="search-history"></label>
+  <form id="history-form" method="post" action="{% url 'inventory:historical_approve' batch.id %}">{% csrf_token %}
+    <div class="table-wrap section-gap" style="max-height:54vh;overflow:auto"><table>
+      <thead style="position:sticky;top:0;background:white;z-index:1"><tr><th>Pilih</th><th>Tanggal</th><th>SKU / Artikel</th><th>Qty</th><th>COGS / pcs</th><th>Retail Sales</th><th>Status</th></tr></thead>
+      <tbody>{% for row in rows %}<tr data-history>
+        <td>{% if can_post and not row.blocked and not row.posted %}<input aria-label="Pilih {{ row.code }} {{ row.day|date:'Y-m-d' }}" type="checkbox" name="selection" value="{{ row.token }}" data-qty="{{ row.qty|unlocalize }}" data-check="{{ row.warnings|yesno:'1,0' }}">{% endif %}</td>
+        <td>{{ row.day|date:"d M Y" }}</td><td><strong>{{ row.code }}</strong><br>{{ row.article }}
+        {% if row.sku and row.article != row.sku.product_variant.product.name %}<br>Master {{ row.sku.product_variant.product.name }}{% endif %}</td>
+        <td><strong>{{ row.qty|floatformat:"0g" }} pcs</strong><details><summary>Baris Excel</summary>{{ row.lines|join:", " }}<br>Qty {{ row.detail }}</details></td>
+        <td>Rp {{ row.unit|floatformat:"-4g" }}</td>
+        <td>{% if row.retail %}Rp {{ row.retail|floatformat:"-2g" }}<br>{% if row.posted %}Saat disetujui{% else %}{{ row.priced|date:"d M Y" }}{% endif %}{% else %}—{% endif %}</td>
+        <td>{% if row.posted %}<strong>Sudah masuk</strong>{% elif row.blocked %}<strong>Ditahan</strong><br>{{ row.blocked|join:" · " }}
+        {% elif row.warnings %}<strong>Perlu cek</strong><br>{{ row.warnings|join:" · " }}{% else %}<strong>Siap</strong>{% endif %}</td>
+      </tr>{% endfor %}</tbody></table></div>
+    {% if can_post %}
+    <div class="section-gap">
+      <button type="button" class="secondary-button" id="pick-ready">Pilih hingga 20 yang siap</button>
+      <button type="button" class="secondary-button" id="clear-history">Kosongkan pilihan</button>
+      <strong id="summary-history" aria-live="polite"></strong>
+      <p>Persetujuan langsung menambah stok dan menghitung ulang FIFO. Mengubah filter akan mengosongkan pilihan.</p>
+      <label>Referensi bukti penerimaan <input required maxlength="200" name="evidence" placeholder="Nomor atau nama dokumen"></label>
+      <p><label><input type="checkbox" name="confirmed" required value="yes"> Saya pastikan tanggal terima, status lolos QC, Qty dan COGS benar. Barang ini belum tercatat di Space.</label></p>
+      <p id="review-warning" hidden><label><input type="checkbox" name="reviewed" value="yes"> Saya sudah memeriksa semua peringatan pada pilihan ini, termasuk kemungkinan penerimaan ganda.</label></p>
+      <button class="primary-button" id="post-history" disabled>Setujui dan masukkan stok</button>
+    </div>
+    {% else %}<p>Persetujuan memerlukan akses Approve Operation pada tab Inbound.</p>{% endif %}
+  </form>
+</section>
+<script>
+(() => {
+  const el = id => document.getElementById(id);
+  const rows = [...document.querySelectorAll('[data-history]')];
+  const boxes = [...document.querySelectorAll('input[name="selection"]')];
+  const refresh = () => {
+    if (!el('post-history')) return;
+    const checked = boxes.filter(b => b.checked);
+    const qty = checked.reduce((sum,b) => sum + Number(b.dataset.qty),0);
+    el('summary-history').textContent = checked.length + ' kelompok · ' + qty.toLocaleString('id-ID') + ' pcs';
+    el('post-history').disabled = !checked.length || checked.length > 20;
+    const warning = checked.some(b => b.dataset.check === '1');
+    el('review-warning').hidden = !warning;
+    const form = el('history-form');
+    form.elements.reviewed.required = warning;
+    form.elements.reviewed.checked = form.elements.confirmed.checked = false;
+  };
+  const clear = () => { boxes.forEach(b => b.checked = false); refresh(); };
+  const filter = () => {
+    const state = el('filter-history').value;
+    const query = el('search-history').value.toLowerCase();
+    rows.forEach(r => r.hidden = Boolean((state && r.cells[6].querySelector('strong').textContent !== state)
+      || !r.cells[2].textContent.toLowerCase().includes(query)));
+    clear();
+  };
+  el('filter-history').onchange = el('search-history').oninput = filter;
+  boxes.forEach(b => b.onchange = refresh);
+  if (el('pick-ready')) {
+    el('clear-history').onclick = clear;
+    el('pick-ready').onclick = () => {
+      clear();
+      boxes.filter(b => !b.closest('tr').hidden && b.dataset.check === '0').slice(0,20).forEach(b => b.checked = true);
+      refresh();
+    };
+  }
+  filter();
+})();
+</script>
+{% endif %}
+{% endblock %}

@@ -1,11 +1,14 @@
 from django.urls import path
 
-from . import views
+from . import historical_views, views
 
 
 app_name = "inventory"
 
 urlpatterns = [
+    path("inbound/history/", historical_views.historical, name="historical"),
+    path("inbound/history/<uuid:batch_id>/", historical_views.historical, name="historical_detail"),
+    path("inbound/history/<uuid:batch_id>/approve/", historical_views.historical_approve, name="historical_approve"),
     path("", views.overview, name="overview"),
     path("turnover/", views.turnover, name="turnover"),
     path("inbound/", views.inbound, name="inbound"),

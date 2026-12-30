@@ -10,10 +10,10 @@ from django.db.models.functions import TruncMonth
 from django.utils import timezone
 
 from audit.services import record_audit
-from inventory.models import FIFOOpeningSnapshot, InboundReceipt
+from inventory.models import FIFOOpeningSnapshot, HistoricalReceipt, InboundReceipt
 from inventory.services.fifo import CUTOVER_DATE
 from inventory.services.reporting import inventory_summary_rows
-from master_data.models import SKU
+from master_data.models import SKU, Warehouse
 from merchandising.models import (
     IncomingCarryover,
     IncomingMonthClose,
@@ -39,12 +39,12 @@ def month_end(value):
     return date(value.year, value.month, monthrange(value.year, value.month)[1])
 
 
-def _receipt_totals(rows, *groups):
+def _receipt_totals(rows, *groups, sku_field="po_line__sku_id"):
     gross_expression = ExpressionWrapper(
         F("received_qty") * F("retail_price_snapshot"),
         output_field=DecimalField(max_digits=24, decimal_places=4),
     )
-    return rows.values("po_line__sku_id", *groups).annotate(
+    return rows.values(sku_field, *groups).annotate(
         actual_qty=Sum("received_qty"),
         actual_cogs=Sum("movement__allocated_cost"),
         actual_gross=Sum(gross_expression),
@@ -59,12 +59,26 @@ def _incoming_values(row):
     }
 
 
+def _add_history(values, history, *, monthly=False):
+    groups = ("period",) if monthly else ()
+    for row in _receipt_totals(history, *groups, sku_field="sku_id"):
+        key = (row["sku_id"], row["period"].month) if monthly else row["sku_id"]
+        totals = values.setdefault(key, {})
+        for field, value in _incoming_values(row).items():
+            totals[field] = totals.get(field, ZERO) + value
+
+
 def live_incoming_actuals(month, sku_ids=None):
     month = month_start(month)
     rows = InboundReceipt.objects.filter(inbound_date__gte=month, inbound_date__lt=next_month(month))
+    history = HistoricalReceipt.objects.filter(inbound_date__gte=month, inbound_date__lt=next_month(month))
     if sku_ids is not None:
-        rows = rows.filter(po_line__sku_id__in=list(sku_ids))
-    return {row["po_line__sku_id"]: _incoming_values(row) for row in _receipt_totals(rows)}
+        sku_ids = list(sku_ids)
+        rows = rows.filter(po_line__sku_id__in=sku_ids)
+        history = history.filter(sku_id__in=sku_ids)
+    values = {row["po_line__sku_id"]: _incoming_values(row) for row in _receipt_totals(rows)}
+    _add_history(values, history)
+    return values
 
 
 def official_incoming_actuals(month, sku_ids=None):
@@ -160,6 +174,10 @@ def report_cost_actuals(year, current_month, sku_ids):
         for row in _receipt_totals(receipts, "period"):
             key = (row["po_line__sku_id"], row["period"].month)
             values.setdefault(key, _incoming_values(row))
+        history = HistoricalReceipt.objects.filter(sku_id__in=sku_ids).annotate(
+            period=TruncMonth("inbound_date")
+        ).filter(period__in=open_months)
+        _add_history(values, history, monthly=True)
 
     # An undelivered forecast must not reappear when there is no receipt.
     for month in months:
@@ -177,6 +195,8 @@ def close_incoming_month(*, month, actor, evidence_reference, notes="", today=No
     today = today or timezone.localdate()
     if today <= cutoff and not allow_open_month:
         raise ValidationError("Bulan berjalan belum boleh ditutup. Month close tersedia mulai tanggal 1 bulan berikutnya.")
+    # Serialize closing with historical approvals that can affect ending stock.
+    Warehouse.objects.select_for_update().filter(code="MAIN").first()
     if IncomingMonthClose.objects.filter(month=month).exists():
         raise ValidationError("Incoming month ini sudah ditutup dan snapshot-nya immutable.")
     if not evidence_reference.strip():

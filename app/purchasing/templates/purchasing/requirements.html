@@ -35,8 +35,20 @@
   <div class="panel-header"><div><p class="eyebrow">PRODUCTION PLAN SOURCE</p><h2>Pilih Product untuk Review Production Plan</h2><p>Satu plan berisi satu Product dan satu Need Month; seluruh size dapat dipilih bersama.</p></div><span class="pill">{{ requirement_line_count|floatformat:"0g" }} requirement</span></div>
   {% if allocation_status_options %}
   <form method="post" action="{% url 'purchasing:production_plan_create' %}" class="stack-form section-gap" data-single-submit>{% csrf_token %}
-    <div class="table-wrap"><table class="requirement-table"><thead><tr><th><input type="checkbox" data-select-all-requirements aria-label="Select all available requirements"></th><th>Need Month</th><th>SKU</th><th>Product</th><th>Approved</th><th>In Plan</th><th>In PO</th><th>Available</th><th>Status</th></tr></thead><tbody>
-    {% for row in requirements %}<tr><td>{% if row.available_for_plan_qty > 0 %}<input type="checkbox" name="requirement" value="{{ row.id }}" data-requirement-select aria-label="Pilih {{ row.sku.sku }}">{% else %}—{% endif %}</td><td>{{ row.need_month|date:"F Y" }}</td><td><span class="code-label">{{ row.sku.sku }}</span></td><td>{{ row.sku.product_variant.product.name }}</td><td>{{ row.approved_qty|floatformat:"0g" }}</td><td>{{ row.planned_qty|floatformat:"0g" }}</td><td>{{ row.ordered_qty|floatformat:"0g" }}</td><td><strong>{{ row.available_for_plan_qty|floatformat:"0g" }}</strong></td><td><span class="status-badge {% if row.ui_status == 'Open' %}ready{% elif row.ui_status == 'Fully Allocated' %}committed{% endif %}">{{ row.ui_status }}</span></td></tr>{% empty %}<tr><td colspan="9"><div class="empty-state">Tidak ada requirement dengan Status yang dipilih.</div></td></tr>{% endfor %}
+    <div class="table-wrap"><table class="requirement-table"><thead><tr><th><input type="checkbox" data-select-all-requirements aria-label="Select all available requirements"></th><th>Need Month</th><th>SKU</th><th>Product</th><th>Approved</th><th>In Plan</th><th>In PO</th><th>Available</th><th>Status</th>{% if allow_delete %}<th>Aksi</th>{% endif %}</tr></thead><tbody>
+    {% for row in requirements %}<tr><td>{% if row.available_for_plan_qty > 0 %}<input type="checkbox" name="requirement" value="{{ row.id }}" data-requirement-select aria-label="Pilih {{ row.sku.sku }}">{% else %}—{% endif %}</td><td>{{ row.need_month|date:"F Y" }}</td><td><span class="code-label">{{ row.sku.sku }}</span></td><td>{{ row.sku.product_variant.product.name }}</td><td>{{ row.approved_qty|floatformat:"0g" }}</td><td>{{ row.planned_qty|floatformat:"0g" }}</td><td>{{ row.ordered_qty|floatformat:"0g" }}</td><td><strong>{{ row.available_for_plan_qty|floatformat:"0g" }}</strong></td><td><span class="status-badge {% if row.ui_status == 'Open' %}ready{% elif row.ui_status == 'Fully Allocated' %}committed{% endif %}">{{ row.ui_status }}</span></td>
+      {% if allow_delete %}
+      <td class="requirement-action">
+        {% if row.delete_blocker %}
+        <button class="secondary-button" type="button" disabled>Hapus</button>
+        <small class="table-subtext">{{ row.delete_blocker }}</small>
+        {% else %}
+        <a class="secondary-button danger-button" aria-label="Hapus {{ row.sku.sku }} {{ row.need_month|date:'F Y' }}"
+           href="{% url 'purchasing:requirement_delete' row.id %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}">Hapus</a>
+        {% endif %}
+      </td>
+      {% endif %}
+    </tr>{% empty %}<tr><td colspan="{% if allow_delete %}10{% else %}9{% endif %}"><div class="empty-state">Tidak ada requirement dengan Status yang dipilih.</div></td></tr>{% endfor %}
     </tbody></table></div>
     <div class="header-actions"><button class="primary-button" type="submit" name="action" value="review">Review Production Plan</button></div>
   </form>

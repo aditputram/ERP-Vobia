@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Hapus Requirement · Vobia ERP{% endblock %}
+{% block content %}
+<section class="panel narrow-panel">
+  <div class="panel-header">
+    <div>
+      <p class="eyebrow">PPIC · REQUIREMENT</p>
+      <h2>Hapus {{ row.sku.sku }} dari Requirement?</h2>
+      <p>{{ row.sku.product_variant.product.name }} · {{ row.need_month|date:"F Y" }} · <strong>{{ row.approved_qty|floatformat:"0g" }} pcs</strong></p>
+    </div>
+  </div>
+  <p>Hanya baris ini yang akan dihapus. Riwayat revisi disimpan di audit. Penghapusan tidak bisa dibatalkan dari halaman ini.</p>
+  <form method="post" class="header-actions section-gap">
+    {% csrf_token %}
+    <input type="hidden" name="confirmation" value="{{ confirmation }}">
+    <a class="secondary-button" href="{{ back }}">Batal</a>
+    <button class="secondary-button danger-button" type="submit">Ya, hapus requirement</button>
+  </form>
+</section>
+{% endblock %}

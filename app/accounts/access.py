@@ -97,7 +97,7 @@ MODULE_TABS = {
                 "merchandising:close_incoming",
             ),
         ),
-        ("ppic_requirement", "Requirement", "PPIC", ("purchasing:requirements",)),
+        ("ppic_requirement", "Requirement", "PPIC", ("purchasing:requirements", "purchasing:requirement_delete")),
         (
             "ppic_production_plan",
             "Production Plan",

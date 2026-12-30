@@ -3,12 +3,14 @@ from decimal import Decimal
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db.models import Count, Q, Sum
 from django.http import HttpResponseNotAllowed
-from django.utils import timezone
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.http import require_http_methods
 from openpyxl import Workbook
 
 from config.excel_exports import append_table, workbook_response
@@ -28,6 +30,12 @@ from .models import (
     POWIPImportBatch,
     POWIPImportIssue,
     PurchaseOrder,
+)
+from .services.requirement_delete import (
+    can_delete_requirement,
+    delete_requirement,
+    deletion_blocker,
+    deletion_confirmation,
 )
 from .services.wip_import import approve_po_wip_import, create_po_wip_import
 from .services.workflows import (
@@ -322,6 +330,10 @@ def requirements(request):
     ]
     if request.GET.get("export") == "xlsx":
         return _export_requirements(rows)
+    allow_delete = can_delete_requirement(request.user)
+    if allow_delete:
+        for row in rows:
+            row.delete_blocker = deletion_blocker(row)
     return render(
         request,
         "purchasing/requirements.html",
@@ -332,6 +344,7 @@ def requirements(request):
             "total_planned": sum((row.planned_qty for row in after_category), Decimal("0")),
             "total_remaining": sum((row.available_for_plan_qty for row in after_category), Decimal("0")),
             "requirement_line_count": len(after_category),
+            "allow_delete": allow_delete,
             "need_month_options": month_options,
             "selected_need_month": selected_need_month,
             "selected_need_month_date": selected_month,
@@ -343,6 +356,33 @@ def requirements(request):
             "selected_allocation_statuses": selected_allocation_statuses,
         },
     )
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def requirement_delete(request, requirement_id):
+    if not can_delete_requirement(request.user):
+        raise PermissionDenied
+    back = reverse("purchasing:requirements")
+    if request.GET:
+        back += "?" + request.GET.urlencode()
+    if request.method == "GET":
+        row = get_object_or_404(PPICRequirement.objects.select_related("sku__product_variant__product"), pk=requirement_id)
+        blocker = deletion_blocker(row)
+        if blocker:
+            messages.error(request, f"Requirement terkunci. {blocker}.")
+            return redirect(back)
+        return render(request, "purchasing/requirement_delete.html", {
+            "row": row, "back": back, "confirmation": deletion_confirmation(row, request.user),
+        })
+
+    try:
+        sku = delete_requirement(requirement_id, request.user, request.POST.get("confirmation", ""))
+    except ValidationError as exc:
+        messages.error(request, " ".join(exc.messages))
+    else:
+        messages.success(request, f"Requirement {sku} dihapus. Riwayat tersimpan di audit.")
+    return redirect(back)
 
 
 def _production_plan_materials(source, requirements):

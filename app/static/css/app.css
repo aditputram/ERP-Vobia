@@ -170,15 +170,12 @@ a { color: inherit; text-decoration: none; }
 .inventory-filter-grid input, .inventory-filter-grid select { width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; outline: none; background: white; color: var(--ink); font-size: 10px; }
 .inventory-filter-grid .secondary-button, .inventory-filter-grid .primary-button { min-height: 40px; margin: 0; }
 .requirement-status-form { display: block; }
-.requirement-table { min-width: 900px; table-layout: fixed; }
+.requirement-table { min-width: 900px; }
 .requirement-table tbody tr:has([data-requirement-select]:checked) td { background: #f1f1ed; }
-.requirement-table th:nth-child(1), .requirement-table td:nth-child(1) { width: 14%; }
-.requirement-table th:nth-child(2), .requirement-table td:nth-child(2) { width: 10%; }
-.requirement-table th:nth-child(3), .requirement-table td:nth-child(3) { width: 26%; }
-.requirement-table th:nth-child(4), .requirement-table td:nth-child(4),
-.requirement-table th:nth-child(5), .requirement-table td:nth-child(5),
-.requirement-table th:nth-child(6), .requirement-table td:nth-child(6) { width: 12%; }
-.requirement-table th:nth-child(7), .requirement-table td:nth-child(7) { width: 14%; }
+.requirement-table .code-label, .requirement-table .status-badge { white-space: nowrap; }
+.requirement-table .requirement-action { min-width: 105px; }
+.requirement-action .secondary-button { min-height: 32px; margin: 0; padding: 0 12px; }
+.requirement-action .table-subtext { max-width: 130px; line-height: 1.35; }
 .requirement-status-heading { padding-top: 7px; padding-bottom: 7px; overflow: visible; }
 .requirement-status-select { min-width: 120px; color: #8d8e86; }
 .requirement-status-select .multi-select-trigger { min-height: 30px; padding: 5px 8px; border-radius: 7px; font-size: 8px; }

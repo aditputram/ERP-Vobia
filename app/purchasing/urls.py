@@ -8,6 +8,7 @@ app_name = "purchasing"
 urlpatterns = [
     path("", views.overview, name="overview"),
     path("requirements/", views.requirements, name="requirements"),
+    path("requirements/<uuid:requirement_id>/delete/", views.requirement_delete, name="requirement_delete"),
     path("production-plans/", views.production_plans, name="production_plans"),
     path("production-plans/new/", views.production_plan_create, name="production_plan_create"),
     path("production-plans/<uuid:plan_id>/", views.production_plan_detail, name="production_plan_detail"),

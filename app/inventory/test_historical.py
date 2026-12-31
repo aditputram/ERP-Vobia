@@ -139,6 +139,9 @@ class HistoricalTests(TestCase):
         self.assertTrue(review(stage(file(self.row),1,self.user))[0]["blocked"])
         self.line.is_counted = False
         self.line.save()
+        self.assertEqual(review(self.batch)[0]["price_source"], "Bank Data")
+        self.sku.current_retail_price = None
+        self.sku.save()
         self.assertTrue(review(self.batch)[0]["blocked"])
 
     def test_rollback(self, _):
@@ -160,7 +163,10 @@ class HistoricalTests(TestCase):
         mixed = stage(file(self.row, second), 1000, self.user)
         first, missing = review(mixed)
         self.assertEqual(first["qty"], 7)
-        self.assertTrue(missing["blocked"])
+        self.assertFalse(missing["blocked"])
+        self.assertEqual(missing["price_source"], "Sales artikel")
+        self.assertEqual(missing["retail"], first["retail"])
+        self.assertTrue(missing["warnings"])
         self.po.status = PurchaseOrder.Status.RELEASED
         self.po.save()
         self.po_line.qc_passed_before_cutover_qty = 10
@@ -181,3 +187,86 @@ class HistoricalTests(TestCase):
         with self.assertRaises(ValidationError):
             approve(batch.pk,[r["token"] for r in review(batch)],self.user,"EVIDENCE",True,True)
         self.assertFalse(InventoryMovement.objects.exists())
+
+    def test_bank_fallback_review_and_audit(self, _):
+        self.line.current_status = "Retur"
+        self.line.save()
+        row = review(self.batch)[0]
+        self.assertIsNone(row["priced"])
+        self.assertEqual(row["price_source"], "Bank Data")
+        with self.assertRaises(ValidationError):
+            approve(self.batch.pk, [row["token"]], self.user, "DOC", True)
+        self.sku.current_retail_price = 249000
+        self.sku.save()
+        with self.assertRaises(ValidationError):
+            approve(self.batch.pk, [row["token"]], self.user, "DOC", True, True)
+        token = review(self.batch)[0]["token"]
+        approve(self.batch.pk, [token], self.user, "DOC", True, True)
+        self.assertEqual(HistoricalReceipt.objects.get().retail_price_snapshot, 249000)
+        audit = AuditEvent.objects.get(action="historical_inbound_approved").after_values
+        self.assertEqual(audit["retail_source"], "Bank Data")
+        self.assertIsNone(audit["sales_date"])
+        self.assertEqual(review(self.batch)[0]["price_source"], "Saat disetujui")
+
+    def test_article_disagrees_with_master(self, _):
+        from master_data.models import SKU
+        other = SKU.objects.create(sku="SKU-2", size="XL", product_variant=self.sku.product_variant,
+                                   current_retail_price=249000)
+        batch = stage(file([self.row[0], other.sku, "Product", "XL", 1, 98]), 1000, self.user)
+        row = review(batch)[0]
+        self.assertEqual(row["price_source"], "Bank Data")
+        self.assertEqual(row["retail"], 249000)
+        self.assertIn("berbeda", str(row["warnings"]))
+        self.assertEqual(review(self.batch)[0]["price_source"], "Sales SKU")
+
+    def test_distinct_receipt_never_consumes_open_po(self, _):
+        self.po.status = PurchaseOrder.Status.RELEASED
+        self.po.save()
+        with patch("inventory.services.historical._REVIEWED_FILE", self.batch.digest), \
+             patch("inventory.services.historical._DISTINCT_PO", {self.po.po_number: {2}}):
+            row = review(self.batch)[0]
+            self.assertEqual(row["separate"], self.po.po_number)
+            self.assertFalse(row["blocked"])
+            self.assertTrue(row["warnings"])
+            self.assertContains(self.client.get(reverse("inventory:historical_detail", args=[self.batch.pk])),
+                                'data-distinct="1"')
+            with self.assertRaises(ValidationError):
+                approve(self.batch.pk, [row["token"]], self.user, "DOC", True, True)
+            self.assertFalse(InventoryMovement.objects.exists())
+            copy = stage(file([*self.row[:4], 9, 98]), 1000, self.user)
+            self.assertTrue(review(copy)[0]["blocked"])
+            with self.assertRaises(ValidationError):
+                approve(copy.pk, [review(copy)[0]["token"]], self.user, "DOC", True, True, distinct=True)
+            self.assertEqual(approve(self.batch.pk, [row["token"]], self.user, "DOC",
+                                     True, True, distinct=True), 7)
+            self.assertFalse(self.po_line.inbound_receipts.exists())
+            self.po_line.refresh_from_db()
+            self.assertEqual(self.po_line.ordered_qty, 10)
+            self.assertEqual(AuditEvent.objects.get(action="historical_inbound_approved")
+                             .after_values["separate_from"], self.po.po_number)
+            with self.assertRaises(ValidationError):
+                approve(self.batch.pk, [row["token"]], self.user, "DOC", True, True, distinct=True)
+            self.assertEqual(InventoryMovement.objects.count(), 1)
+
+    def test_same_day_delivery_requires_exact_later_receipt(self, _):
+        from production.models import ProductionActivity, ProductionDeliveryOrder
+        from .models import InboundReceipt
+        delivery = ProductionDeliveryOrder.objects.create(
+            number="DOP.VOB-11/26-035", issue_month=date(2026,11,1), sequence=35,
+            delivery_date=self.row[0], production_order=self.production_order, created_by=self.user)
+        act = ProductionActivity.objects.create(
+            production_order=self.production_order, po_line=self.po_line, delivery_order=delivery,
+            entry_kind="ACTIVITY", activity_type="WAREHOUSE_DELIVERY", activity_date=self.row[0], quantity=250)
+        with patch("inventory.services.historical._REVIEWED_FILE", self.batch.digest), \
+             patch("inventory.services.historical._LATER_DELIVERY", {2: 250}):
+            self.assertTrue(review(self.batch)[0]["blocked"])
+            receipt = InboundReceipt.objects.create(po_line=self.po_line, delivery_activity=act, received_qty=250,
+                inbound_date=date(2026,12,24), reference="DOP", warehouse=self.warehouse, recorded_by=self.user)
+            row = review(self.batch)[0]
+            self.assertFalse(row["blocked"])
+            self.assertIn(delivery.number, row["separate"])
+            receipt.received_qty = 249
+            receipt.save()
+            with self.assertRaises(ValidationError):
+                approve(self.batch.pk, [row["token"]], self.user, "DOC", True, True, distinct=True)
+            self.assertTrue(review(self.batch)[0]["blocked"])

@@ -38,7 +38,8 @@ def historical_approve(request, batch_id):
     get_object_or_404(HistoricalInboundBatch, pk=batch_id)
     try:
         qty = approve(batch_id, request.POST.getlist("selection"), request.user, request.POST.get("evidence", ""),
-                      request.POST.get("confirmed") == "yes", request.POST.get("reviewed") == "yes")
+                      request.POST.get("confirmed") == "yes", request.POST.get("reviewed") == "yes",
+                      distinct=request.POST.get("distinct") == "yes")
         messages.success(request, f"{qty} pcs masuk ke gudang utama. FIFO dan Incoming sudah diperbarui.")
     except ValidationError as exc:
         messages.error(request, " ".join(exc.messages))

@@ -117,6 +117,33 @@ def _open_orders(ids):
     return pending
 
 
+# Reviewed source workbook only. Alternative uploads and changed conflicts stay blocked.
+_REVIEWED_FILE = "0e7970964a376397df0f66551841049ddbf921c24b8e7fc37756b7384163b966"
+# First Excel row of each SKU/day group in this exact file, by unrelated PO.
+_DISTINCT_PO = {
+    f"PO-VOB-06/26-{suffix}": lines
+    for suffix, lines in {
+        "117": {125, 127, 128, 135, 136, 162, 163, 165, 183},
+        "102": {200, 201, 202, 204, 209, 212, 220},
+        "103": {335, 346}, "081": {482, 483, 484, 485},
+        "090": {512, 513, 515, 516}, "109": {539},
+    }.items()
+}
+_LATER_DELIVERY = {454: 250, 455: 173, 456: 75}
+
+
+def _distinct_delivery(line, deliveries):
+    if line not in _LATER_DELIVERY or len(deliveries) != 1:
+        return False
+    number, quantity, received, received_qty = deliveries[0]
+    return (number == "DOP.VOB-11/26-035" and received == date(2026, 12, 24)
+            and quantity == received_qty == _LATER_DELIVERY[line])
+
+
+def _sales_day(history, day):
+    return max((d for d in history if d <= day), default=min(history, default=None))
+
+
 def review(batch, only=None):
     grouped = defaultdict(list)
     patterns = Counter()
@@ -134,17 +161,27 @@ def review(batch, only=None):
     receipts = set(InventoryMovement.objects.filter(
         sku_id__in=ids, movement_type__in=["INCOMING", "ADJUSTMENT_IN"]
     ).values_list("sku_id", "movement_date"))
-    shipments = set(ProductionActivity.objects.filter(
+    reviewed_file = batch.digest == _REVIEWED_FILE and batch.scale == 1000
+    shipments = defaultdict(list)
+    for pk, dt, number, qty_sent, received, received_qty in ProductionActivity.objects.filter(
         po_line__sku_id__in=ids, activity_type="WAREHOUSE_DELIVERY", entry_kind="ACTIVITY"
-    ).values_list("po_line__sku_id", "activity_date"))
+    ).values_list("po_line__sku_id", "activity_date", "delivery_order__number", "quantity",
+                  "inbound_receipts__inbound_date", "inbound_receipts__received_qty"):
+        shipments[pk, dt].append((number, qty_sent, received, received_qty))
     posted = {(x.sku_id, x.inbound_date): x for x in batch.receipts.all()}
     prices = defaultdict(dict)
+    # Use the canonical product to avoid collisions between similar article names.
+    product_ids = {sku.product_variant.product_id for sku in skus.values()}
+    by_article = defaultdict(lambda: defaultdict(set))
     sales = SalesOrderLine.objects.filter(
-        sku_id__in=ids, is_counted=True, retail_price_snapshot__gt=0,
+        sku__product_variant__product_id__in=product_ids, is_counted=True, retail_price_snapshot__gt=0,
         order__order_date__lte=timezone.localdate(),
     ).exclude(current_status="Retur").order_by("order__order_datetime", "pk")
-    for pk, day, retail in sales.values_list("sku_id", "order__order_date", "retail_price_snapshot").iterator():
+    for pk, product, day, retail in sales.values_list(
+        "sku_id", "sku__product_variant__product_id", "order__order_date", "retail_price_snapshot"
+    ).iterator():
         prices[pk][day] = retail
+        by_article[product][day].add(retail)
 
     result = []
     for (code, day), rows in grouped.items():
@@ -166,42 +203,73 @@ def review(batch, only=None):
             blocked.append("Periode sudah ditutup")
         if len({r["cost"] for r in rows}) != 1 or qty * unit >= 10**16:
             blocked.append("Periksa COGS per SKU dan tanggal")
+        line = rows[0]["line"]
+        separate = ""
         if pending[key]:
-            blocked.append("Cocokkan lewat PO " + ", ".join(sorted(pending[key])))
-        if (key, day) in receipts or (key, day) in shipments:
-            blocked.append("Ada penerimaan, penyesuaian atau pengiriman di tanggal ini")
+            number = next(iter(pending[key]))
+            if reviewed_file and len(pending[key]) == 1 and line in _DISTINCT_PO.get(number, ()):
+                separate = number
+            else:
+                blocked.append("Cocokkan lewat PO " + ", ".join(sorted(pending[key])))
+        deliveries = shipments.get((key, day), [])
+        if (key, day) in receipts:
+            blocked.append("Ada penerimaan atau penyesuaian di tanggal ini")
+        elif deliveries:
+            if reviewed_file and _distinct_delivery(line, deliveries):
+                separate = deliveries[0][0] + " (diterima 24 Des 2026)"
+            else:
+                blocked.append("Ada pengiriman di tanggal ini")
         elif any(pk == key and d.replace(day=1) == day.replace(day=1) for pk, d in receipts):
             warnings.append("Sudah ada stok masuk di bulan ini")
+        if separate:
+            warnings.append("Penerimaan terpisah dari " + separate + ". Pastikan bukti berbeda.")
         if len(set(pattern)) < len(pattern):
             warnings.append("Qty berulang pada ukuran yang sama")
         if patterns[code, pattern] > 1:
             warnings.append("Rincian sama di tanggal lain")
         # Use the latest Sales retail snapshot at receipt, or the first selling day for a new SKU.
         history = prices[key]
-        priced = max((dt for dt in history if dt <= day), default=min(history, default=None))
+        priced = _sales_day(history, day)
         retail = history.get(priced)
+        price_source = "Sales SKU"
+        if not retail and sku:
+            article = by_article[sku.product_variant.product_id]
+            price_day = _sales_day(article, day)
+            candidates = article.get(price_day, set())
+            bank = sku.current_retail_price
+            if len(candidates) == 1 and (not bank or bank in candidates):
+                retail, priced = next(iter(candidates)), price_day
+                price_source = "Sales artikel"
+            elif bank and bank > 0:
+                retail = bank
+                price_source = "Bank Data"
+                if candidates:
+                    warnings.append("Harga ukuran lain berbeda. Cek harga Bank Data.")
+            if retail:
+                warnings.append("Cek harga dari " + price_source)
         saved = posted.get((key, day))
         if saved:
+            price_source = "Saat disetujui"
             retail = saved.retail_price_snapshot
             priced = None
         if not retail:
-            blocked.append("Belum ada harga retail Sales")
+            blocked.append("Belum ada harga retail Sales atau Bank Data")
         if sku and sku.current_master_cogs and not sku.current_master_cogs / 5 <= unit <= sku.current_master_cogs * 5:
             blocked.append("Cek satuan COGS terhadap master")
-        line = rows[0]["line"]
         signature = Signer(salt="inventory.history").signature(
-            str((batch.pk, line, key, day, qty, unit, retail, priced, warnings, blocked))
+            str((batch.pk, line, key, day, qty, unit, retail, priced, price_source, separate, warnings, blocked))
         )
         result.append(dict(line=line, token=f"{line}.{signature}", day=day, sku=sku, code=code,
                            article=rows[0]["article"], lines=[r["line"] for r in rows], qty=qty,
                            detail=" + ".join(str(r["qty"]) for r in rows),
                            unit=unit, retail=retail, priced=priced, cost=qty * unit,
+                           price_source=price_source, separate=separate,
                            blocked=blocked, warnings=warnings, posted=(key, day) in posted))
     return result
 
 
 @transaction.atomic
-def approve(batch_id, tokens, actor, evidence, confirmed, reviewed=False):
+def approve(batch_id, tokens, actor, evidence, confirmed, reviewed=False, *, distinct=False):
     if not may_import(actor, approve=True):
         raise PermissionDenied
     if not confirmed or not evidence.strip() or len(evidence) > 200:
@@ -224,6 +292,9 @@ def approve(batch_id, tokens, actor, evidence, confirmed, reviewed=False):
         raise ValidationError("Pilihan sudah berubah, terblokir atau sudah masuk. Periksa pratinjau terbaru.")
     if not reviewed and any(r["warnings"] for r in rows):
         raise ValidationError("Periksa dan konfirmasi baris bertanda peringatan terlebih dahulu.")
+
+    if any(r["separate"] for r in rows) and not distinct:
+        raise ValidationError("Konfirmasi bukti penerimaan terpisah dari PO atau pengiriman terkait.")
 
     replay = {}
     for row in sorted(rows, key=lambda r: (r["day"], r["code"])):
@@ -250,7 +321,9 @@ def approve(batch_id, tokens, actor, evidence, confirmed, reviewed=False):
             entity_id=receipt.pk, reason=evidence.strip(),
             after_values={"reference": reference, "sku": sku.sku, "date": day.isoformat(), "qty": qty,
                           "unit_cost": str(row["unit"]), "retail": str(row["retail"]),
-                          "sales_date": row["priced"].isoformat(), "warnings": row["warnings"],
+                          "sales_date": row["priced"].isoformat() if row["priced"] else None,
+                          "retail_source": row["price_source"], "separate_from": row["separate"],
+                          "warnings": row["warnings"],
                           "rows": row["lines"], "scale": batch.scale, "digest": batch.digest},
         )
         replay.setdefault(sku, movement)

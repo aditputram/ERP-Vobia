@@ -37,20 +37,20 @@
     <span class="pill">Siap {{ ready|floatformat:"0g" }} pcs</span><span class="pill">Perlu cek {{ check|floatformat:"0g" }} pcs</span>
     <span class="pill">Ditahan {{ held|floatformat:"0g" }} pcs</span><span class="pill">Sudah masuk {{ posted|floatformat:"0g" }} pcs</span>
   </div>
-  <p>Harga retail dari Sales terakhir hingga tanggal terima. Produk baru memakai harga penjualan pertama setelahnya.
+  <p>Harga retail dari Sales terakhir hingga tanggal terima. Jika belum ada, gunakan penjualan pertama setelahnya. Untuk SKU tanpa histori, cek harga ukuran lain pada artikel yang sama lalu Bank Data. Jika harga ukuran lain berbeda dari Bank Data, periksa harga Bank Data sebelum persetujuan.
   Semua Qty dalam kelompok dijumlahkan. Jika ada yang keliru, perbaiki file dan unggah kembali sebelum menyetujui.</p>
   <label>Tampilkan <select id="filter-history"><option value="">Semua status</option><option>Siap</option><option>Perlu cek</option><option>Ditahan</option><option>Sudah masuk</option></select></label>
   <label>Cari SKU atau artikel <input type="search" id="search-history"></label>
   <form id="history-form" method="post" action="{% url 'inventory:historical_approve' batch.id %}">{% csrf_token %}
     <div class="table-wrap section-gap" style="max-height:54vh;overflow:auto"><table>
-      <thead style="position:sticky;top:0;background:white;z-index:1"><tr><th>Pilih</th><th>Tanggal</th><th>SKU / Artikel</th><th>Qty</th><th>COGS / pcs</th><th>Retail Sales</th><th>Status</th></tr></thead>
+      <thead style="position:sticky;top:0;background:white;z-index:1"><tr><th>Pilih</th><th>Tanggal</th><th>SKU / Artikel</th><th>Qty</th><th>COGS / pcs</th><th>Retail dan sumber</th><th>Status</th></tr></thead>
       <tbody>{% for row in rows %}<tr data-history>
-        <td>{% if can_post and not row.blocked and not row.posted %}<input aria-label="Pilih {{ row.code }} {{ row.day|date:'Y-m-d' }}" type="checkbox" name="selection" value="{{ row.token }}" data-qty="{{ row.qty|unlocalize }}" data-check="{{ row.warnings|yesno:'1,0' }}">{% endif %}</td>
+        <td>{% if can_post and not row.blocked and not row.posted %}<input aria-label="Pilih {{ row.code }} {{ row.day|date:'Y-m-d' }}" type="checkbox" name="selection" value="{{ row.token }}" data-qty="{{ row.qty|unlocalize }}" data-distinct="{{ row.separate|yesno:'1,0' }}" data-check="{{ row.warnings|yesno:'1,0' }}">{% endif %}</td>
         <td>{{ row.day|date:"d M Y" }}</td><td><strong>{{ row.code }}</strong><br>{{ row.article }}
         {% if row.sku and row.article != row.sku.product_variant.product.name %}<br>Master {{ row.sku.product_variant.product.name }}{% endif %}</td>
         <td><strong>{{ row.qty|floatformat:"0g" }} pcs</strong><details><summary>Baris Excel</summary>{{ row.lines|join:", " }}<br>Qty {{ row.detail }}</details></td>
         <td>Rp {{ row.unit|floatformat:"-4g" }}</td>
-        <td>{% if row.retail %}Rp {{ row.retail|floatformat:"-2g" }}<br>{% if row.posted %}Saat disetujui{% else %}{{ row.priced|date:"d M Y" }}{% endif %}{% else %}—{% endif %}</td>
+        <td>{% if row.retail %}Rp {{ row.retail|floatformat:"-2g" }}<br>{{ row.price_source }}{% if row.priced %} · {{ row.priced|date:"d M Y" }}{% endif %}{% else %}—{% endif %}</td>
         <td>{% if row.posted %}<strong>Sudah masuk</strong>{% elif row.blocked %}<strong>Ditahan</strong><br>{{ row.blocked|join:" · " }}
         {% elif row.warnings %}<strong>Perlu cek</strong><br>{{ row.warnings|join:" · " }}{% else %}<strong>Siap</strong>{% endif %}</td>
       </tr>{% endfor %}</tbody></table></div>
@@ -63,6 +63,7 @@
       <label>Referensi bukti penerimaan <input required maxlength="200" name="evidence" placeholder="Nomor atau nama dokumen"></label>
       <p><label><input type="checkbox" name="confirmed" required value="yes"> Saya pastikan tanggal terima, status lolos QC, Qty dan COGS benar. Barang ini belum tercatat di Space.</label></p>
       <p id="review-warning" hidden><label><input type="checkbox" name="reviewed" value="yes"> Saya sudah memeriksa semua peringatan pada pilihan ini, termasuk kemungkinan penerimaan ganda.</label></p>
+      <p id="distinct-warning" hidden><label><input type="checkbox" name="distinct" value="yes"> Bukti ini untuk barang yang berbeda dari PO atau pengiriman yang ditandai. Stok bertambah tanpa mengurangi sisa PO.</label></p>
       <button class="primary-button" id="post-history" disabled>Setujui dan masukkan stok</button>
     </div>
     {% else %}<p>Persetujuan memerlukan akses Approve Operation pada tab Inbound.</p>{% endif %}
@@ -82,6 +83,10 @@
     const warning = checked.some(b => b.dataset.check === '1');
     el('review-warning').hidden = !warning;
     const form = el('history-form');
+    const distinct = checked.some(b => b.dataset.distinct === '1');
+    el('distinct-warning').hidden = !distinct;
+    form.elements.distinct.required = distinct;
+    form.elements.distinct.checked = false;
     form.elements.reviewed.required = warning;
     form.elements.reviewed.checked = form.elements.confirmed.checked = false;
   };
